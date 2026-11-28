@@ -1,0 +1,10 @@
+# actionlint's configuration (the pinned image in .github/tools/Dockerfile).
+# Every entry names what it ignores and why.
+paths:
+  .github/workflows/*.yml:
+    ignore:
+      # actionlint 1.7.12 predates the `cache-mode` key (generally available
+      # on 2026-09-10), which release.yml sets to `none` so its jobs read and
+      # write no Actions cache. Drop this entry when a newer actionlint knows
+      # the key.
+      - 'unexpected key "cache-mode" for ".+" section.*'

@@ -5,8 +5,10 @@
   "license": "GPL-3.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/VulnRadar/vulnradar.dev.git",
-    "directory": "cli"
+    "url": "git+https://github.com/VulnRadar/vulnradar-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/VulnRadar/vulnradar-cli/issues"
   },
   "type": "module",
   "bin": {
@@ -30,7 +32,6 @@
     "security",
     "scanner",
     "ci",
-    "sast",
     "dast"
   ],
   "homepage": "https://vulnradar.dev/docs/cli"

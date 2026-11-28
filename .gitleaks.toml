@@ -1,0 +1,14 @@
+# gitleaks configuration for the Secret scan job in .github/workflows/ci.yml:
+# gitleaks' own rules, plus one for the shape of a VulnRadar API key, which is
+# the secret this tool's users hold.
+
+title = "vulnradar-cli"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "vulnradar-api-key"
+description = "A VulnRadar API key."
+regex = '''vr_live_[a-f0-9]{64}'''
+keywords = ["vr_live_"]

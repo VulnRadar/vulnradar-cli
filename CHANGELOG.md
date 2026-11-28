@@ -1,0 +1,57 @@
+# Changelog
+
+Changes to the `vulnradar` package. History before the move to this repository
+is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
+
+## Unreleased
+
+Changes since 0.1.1, the latest version on npm. `package.json` says 0.2.0. A
+`vulnradar-cli-v0.2.0.tgz` is attached to the vulnradar.dev releases v3.9.0 to
+v3.9.2; it is an older build without much of what is listed here.
+
+### Changed
+
+- **Exit codes.** `1` now means only that a threshold was exceeded. `2` means
+  the scan could not run. `3` means the scan ran but did not check the target (a
+  bot challenge, or the page could not be fetched). `130` and `143` mean the run
+  was interrupted.
+- **Node 22.12.0 or newer** is required.
+- With `--json` or a report on stdout, progress and summary lines go to stderr.
+  A failed `--json` run prints a failure document.
+- The gate counts the scan's findings and leaves out the ones marked a false
+  positive. `--include-suppressed` counts them.
+- A completed scan with no summary, or with a summary count that is not a whole
+  number, exits `2` instead of counting as zero findings.
+- A plain `http://` `--api-base` to another host is refused unless
+  `--allow-insecure` is passed.
+- Negative `--max-critical` and `--max-high`, a zero `--timeout`, and a flag
+  used as another flag's value are refused.
+
+### Added
+
+- `--report` and `--out` download a report (JSON, SARIF, Markdown, compliance,
+  CSV or PDF), with `--apply-triage`.
+- `--scanners`, `--public`, `--private` and `--team-id`.
+- `--allow-incomplete` and `--fail-on-incomplete`.
+- `--cancel-on-timeout`. Interrupting a run cancels its scan.
+- A rate-limited or busy-slot start is waited out and retried.
+- `--version`, and a `User-Agent` on every request.
+
+### Fixed
+
+- A request that was accepted and never answered no longer hangs past
+  `--timeout`.
+- One failed status poll no longer fails a scan that is still running.
+- An HTML error page is reported as one.
+
+### Security
+
+- Text from the server cannot add lines to a job log.
+- A scan id from a reply cannot redirect a request, and the API key, to another
+  path.
+
+### Moved
+
+- The CLI now lives in
+  [VulnRadar/vulnradar-cli](https://github.com/VulnRadar/vulnradar-cli) and is
+  published from there with npm provenance.

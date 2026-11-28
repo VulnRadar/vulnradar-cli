@@ -29,8 +29,8 @@ a log. Create one under Profile > Developer > API Keys.
 Only needed to work on the CLI itself, or to run an unreleased change:
 
 ```
-git clone https://github.com/VulnRadar/vulnradar.dev.git
-cd vulnradar.dev/cli
+git clone https://github.com/VulnRadar/vulnradar-cli.git
+cd vulnradar-cli
 npm install -g .          # or: npm link, for a live-linked dev copy
 ```
 
@@ -142,7 +142,7 @@ still leaves the file for the step that uploads it:
   run: vulnradar scan https://staging.example.com --report sarif --out results.sarif
 - name: Upload to code scanning
   if: always()
-  uses: github/codeql-action/upload-sarif@v3
+  uses: github/codeql-action/upload-sarif@v4
   with:
     sarif_file: results.sarif
 ```
@@ -243,11 +243,41 @@ only when the API sends them.
     VULNRADAR_TOKEN: ${{ secrets.VULNRADAR_TOKEN }}
 ```
 
-There is also a prebuilt action in `.github/actions/scan-gate` if you would
-rather pin an action than a package version.
+There is also a prebuilt action,
+`VulnRadar/vulnradar.dev/.github/actions/scan-gate`, if you would rather pin an
+action than a package version. See
+[CI/CD gating](https://vulnradar.dev/docs/api#ci-cd).
+
+## Example: GitLab CI
+
+Add `VULNRADAR_TOKEN` as a masked CI/CD variable, then:
+
+```yaml
+vulnradar:
+  image: node:22-alpine
+  script:
+    - npx --yes vulnradar scan https://staging.example.com --max-critical 0 --max-high 0
+```
 
 ## Develop
 
 ```
 npm test           # unit tests plus the spawned-CLI tests, with coverage
 ```
+
+Bugs and pull requests are welcome at
+[VulnRadar/vulnradar-cli](https://github.com/VulnRadar/vulnradar-cli). Changes
+are listed in the
+[changelog](https://github.com/VulnRadar/vulnradar-cli/blob/main/CHANGELOG.md),
+and the release steps in
+[RELEASING.md](https://github.com/VulnRadar/vulnradar-cli/blob/main/RELEASING.md).
+
+## Security
+
+Please report vulnerabilities privately, as the
+[security policy](https://github.com/VulnRadar/vulnradar-cli/blob/main/SECURITY.md)
+describes, not in a public issue.
+
+## License
+
+[GPL-3.0](https://github.com/VulnRadar/vulnradar-cli/blob/main/LICENSE)

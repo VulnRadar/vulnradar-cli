@@ -1,0 +1,38 @@
+version: 2
+updates:
+  # The actions the workflows run, pinned to commit SHAs.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "America/Chicago"
+    # The three-day rule: a version update waits three days after its release
+    # before Dependabot proposes it, so a hijacked release that is pulled
+    # within hours never reaches a pull request. Security updates are not held:
+    # GitHub applies cooldown to version updates only.
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  # The linter and scanner images CI builds from .github/tools/Dockerfile.
+  - package-ecosystem: "docker"
+    directory: "/.github/tools"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "America/Chicago"
+    cooldown:
+      default-days: 3
+    groups:
+      tools:
+        patterns:
+          - "*"
+
+  # No npm entry: the package has no dependencies, and package.test.mjs keeps
+  # it that way. The npm version release.yml installs is raised by hand.
