@@ -18,6 +18,7 @@
   "files": [
     "vulnradar.mjs",
     "lib.mjs",
+    "notice.mjs",
     "README.md",
     "LICENSE"
   ],

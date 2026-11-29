@@ -5,6 +5,7 @@ import { execFile, spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -12,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { QUIET } from "./notice.mjs";
 import {
   parseArgs,
   evaluateGate,
@@ -3359,4 +3361,46 @@ test("cli: a key with a newline after it still works", async () => {
   );
   assert.equal(run.code, EXIT.OK);
   assert.equal(run.requests[0].headers.authorization, `Bearer ${OTHER_KEY}`);
+});
+
+// These tests run on CI too, so what quiets the notice there is emptied.
+const LOUD = Object.fromEntries(QUIET.map((name) => [name, ""]));
+
+test("cli: a run whose output is piped never checks for updates", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "vulnradar-cli-cache-"));
+  try {
+    const run = await runCli(SCAN_ARGS, {
+      routes: routesFor(completedWith({})),
+      env: { ...LOUD, XDG_CACHE_HOME: dir },
+    });
+    assert.equal(run.code, EXIT.OK);
+    assert.equal(existsSync(path.join(dir, "vulnradar")), false);
+    assert.doesNotMatch(run.stderr, /newer vulnradar/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("cli: a newer version cached from before is named at a terminal", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "vulnradar-cli-cache-"));
+  try {
+    mkdirSync(path.join(dir, "vulnradar"));
+    writeFileSync(
+      path.join(dir, "vulnradar", "update.json"),
+      JSON.stringify({ checkedAt: Date.now(), latest: "999.0.0" }),
+    );
+    // The test's pipes are not a terminal, so the program is told they are.
+    const run = await runCliWithHandler(
+      SCAN_ARGS,
+      pollingHandler([{ body: completedWith({}) }]),
+      {
+        env: { ...LOUD, XDG_CACHE_HOME: dir },
+        preload: "process.stderr.isTTY = true;",
+      },
+    );
+    assert.equal(run.code, EXIT.OK);
+    assert.match(run.stderr, /A newer vulnradar is available: 999\.0\.0/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

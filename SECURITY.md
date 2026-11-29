@@ -22,6 +22,12 @@ Problems in vulnradar.dev itself, its scanner or its API are covered by the
 [platform's security policy](https://github.com/VulnRadar/vulnradar.dev/blob/main/SECURITY.md),
 which also describes what happens after a report.
 
+## What it connects to
+
+The CLI talks to the API base you give it, which receives the API key. At a
+terminal it also asks `registry.npmjs.org` for the latest version number; the
+README says how to turn that off.
+
 ## Releases
 
 Releases made from this repository are published by

@@ -36,6 +36,8 @@ v3.9.2; it is an older build without much of what is listed here.
 - `--cancel-on-timeout`. Interrupting a run cancels its scan.
 - A rate-limited or busy-slot start is waited out and retried.
 - `--version`, and a `User-Agent` on every request.
+- At a terminal, a notice when npm has a newer version. It is off in CI, with
+  `--json`, and with `VULNRADAR_NO_UPDATE_CHECK` or `NO_UPDATE_NOTIFIER`.
 
 ### Fixed
 

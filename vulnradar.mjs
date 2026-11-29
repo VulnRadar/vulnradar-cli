@@ -10,6 +10,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import pkg from "./package.json" with { type: "json" };
+import { updateNotice } from "./notice.mjs";
 import {
   parseArgs,
   evaluateGate,
@@ -335,6 +336,9 @@ async function main() {
       "Error: the API key holds a character a key cannot have, such as a line break. Store the key as the secret's whole value, with nothing around it.",
     );
   }
+
+  // At a terminal only, and never with --json: see notice.mjs.
+  await updateNotice({ current: VERSION, json: opts.json });
 
   // Before the first request, so a path that cannot be written is found out
   // before a scan is started and charged. Only the folder is created, never
