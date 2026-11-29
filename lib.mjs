@@ -784,6 +784,204 @@ export function incompleteOutcome(
   };
 }
 
+// The server's rule for whether an address names a scheme.
+const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
+// Only matches where a scheme starts, so a long word is read once.
+const SCHEME_IN_WORD = /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\//i;
+const WORD = /[^\s"<>`]+/g;
+
+/** An address as the server reads it, a bare host given https://. */
+function parseAddress(text) {
+  const full = HAS_SCHEME.test(text) ? text : `https://${text}`;
+  return URL.canParse(full) ? new URL(full) : null;
+}
+
+/**
+ * An address as a log may show it: no username, password, query or fragment.
+ * The request still carries what the caller typed.
+ *
+ * Where the parser cannot read it, or a ? or # comes before an @ ahead of the
+ * first slash, nothing after the scheme is shown: there the host cannot be told
+ * from the rest of a password, as in u:123#x@host, which parses as the host u.
+ */
+export function displayUrl(input) {
+  // "https:/\host" and "https:///host" are both read as "https://host".
+  const text = String(input)
+    .trim()
+    .replace(/^([a-z][a-z0-9+.-]*:)[/\\]+/i, "$1//");
+  const named = HAS_SCHEME.test(text);
+  const authority = text.replace(HAS_SCHEME, "").replace(/^[/\\]+/, "");
+  const host = authority.split("/")[0];
+  const query = host.search(/[?#]/);
+  const unclear = query !== -1 && host.includes("@", query);
+  const url = unclear ? null : parseAddress(text);
+  if (!url?.host) {
+    return `${named ? HAS_SCHEME.exec(text)[0].toLowerCase() : ""}(not shown)`;
+  }
+  // A backslash ends the host for this parser but not for every other one, so
+  // an @ in the path of such an address may still follow a password.
+  const path =
+    text.includes("\\") && url.pathname.includes("@") ? "/" : url.pathname;
+  return `${named ? `${url.protocol}//` : ""}${url.host}${path}`;
+}
+
+/** Whether a word holds anything displayUrl leaves out. */
+const mayHoldSecret = (text) => /[@?#]/.test(text);
+
+const decoded = (part) => {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+};
+
+/**
+ * The usernames, passwords, queries and fragments in an address, read both as
+ * typed and as the server reads it: "http:u:pw@host" differs between the two.
+ */
+function secretsOf(text) {
+  const typed = URL.canParse(text) ? new URL(text) : null;
+  return [typed, parseAddress(text)].filter(Boolean).flatMap((url) => {
+    // The parser leaves the host of ssh:// as typed; the server does not.
+    const host = decoded(url.hostname).toLowerCase();
+    const login = `login ${decoded(url.username)}:${decoded(url.password)}`;
+    // A name or a password alone counts only at the same host: the "admin" of
+    // an email address in a finding is not the admin the target signs in as.
+    const both = url.username && url.password;
+    return [
+      (url.username || url.password) && (both ? login : `${host} ${login}`),
+      url.search && `${host} ${url.search}`,
+      url.hash && `${host} ${url.hash}`,
+    ].filter(Boolean);
+  });
+}
+
+/**
+ * Where an address ends, short of what a sentence puts after it, which would
+ * read as part of its query. A "]" can close an IPv6 host, so it stays where
+ * there is a "[".
+ */
+function addressEnd(word) {
+  const closers = word.includes("[") ? ".,;:!)}'" : ".,;:!)}']";
+  let end = word.length;
+  while (end > 0 && closers.includes(word[end - 1])) end--;
+  return end;
+}
+
+/** The spelling the server stores an address in, less its fragment. */
+function canonical(text) {
+  const url = parseAddress(text);
+  if (!url) return null;
+  url.hash = "";
+  return url.href;
+}
+
+/**
+ * Whether an address repeats the target or one of its secrets, however it is
+ * spelled. Returns what to print for it, or null.
+ */
+function echoOf(target) {
+  const typed = target.trim();
+  if (!mayHoldSecret(typed)) return () => null;
+  // An echo is read short of its ending, so the target counts that way too.
+  const secrets = new Set(
+    [typed, typed.slice(0, addressEnd(typed))].flatMap(secretsOf),
+  );
+  const stored = canonical(typed);
+  // "https:/u:pw@host" is stored with the credentials in its path, where no
+  // parser reads them as credentials.
+  const logins = [typed, `https://${typed}`]
+    .filter((spelling) => URL.canParse(spelling))
+    .map((spelling) => new URL(spelling))
+    .filter((url) => url.password)
+    .map((url) => `${url.username}:${url.password}@`);
+  return (address) => {
+    // The target itself is shown as typed: the stored spelling can have lost
+    // the backslash that marks part of it as a password.
+    if (
+      (stored !== null && canonical(address) === stored) ||
+      logins.some(
+        (login) => address.startsWith(login) || address.includes(`/${login}`),
+      )
+    ) {
+      return displayUrl(typed);
+    }
+    return secretsOf(address).some((secret) => secrets.has(secret))
+      ? displayUrl(address)
+      : null;
+  };
+}
+
+/** `text` with `show` applied to each word that may hold a secret. */
+function eachAddress(text, show) {
+  return String(text).replace(WORD, (word) => {
+    if (!mayHoldSecret(word)) return word;
+    // Keep what comes before the address: "--url=" or an opening bracket.
+    let at = word.search(SCHEME_IN_WORD);
+    if (at === -1) at = /^[({']*(?:[\w-]+=)?/.exec(word)[0].length;
+    const end = Math.max(at, addressEnd(word));
+    return word.slice(0, at) + show(word.slice(at, end)) + word.slice(end);
+  });
+}
+
+/**
+ * A target no word can hold whole (a space or a double quote in it) is
+ * replaced first.
+ */
+function wholeTarget(text, target) {
+  const typed = target.trim();
+  return mayHoldSecret(typed) && /[\s"<>`]/.test(typed)
+    ? String(text).split(typed).join(displayUrl(typed))
+    : String(text);
+}
+
+/**
+ * `text` fit for a log: every URL in it, and every other spelling of the
+ * target or its secrets, goes through displayUrl.
+ */
+export function redactUrls(text, target = "") {
+  const echo = echoOf(target);
+  return eachAddress(
+    wholeTarget(text, target),
+    (address) =>
+      echo(address) ??
+      (HAS_SCHEME.test(address) ? displayUrl(address) : address),
+  );
+}
+
+/**
+ * An argument error fit to print. What was typed wrong may be an address in
+ * any form, so everything that could hold a secret goes through displayUrl.
+ */
+export function redactArguments(text) {
+  return eachAddress(text, displayUrl);
+}
+
+/**
+ * A result with every echo of the target redacted, keys included. The server
+ * stores the address with its credentials and query. Other addresses, such as
+ * evidence in a finding, are left as they were.
+ */
+export function redactEchoes(value, target) {
+  if (!mayHoldSecret(target)) return value;
+  const echo = echoOf(target);
+  const clean = (text) =>
+    eachAddress(
+      wholeTarget(text, target),
+      (address) => echo(address) ?? address,
+    );
+  const walk = (node) => {
+    if (typeof node === "string") return clean(node);
+    if (Array.isArray(node)) return node.map(walk);
+    if (node === null || typeof node !== "object") return node;
+    return Object.fromEntries(
+      Object.entries(node).map(([key, item]) => [clean(key), walk(item)]),
+    );
+  };
+  return walk(value);
+}
+
 /**
  * Text the server wrote, made fit for one line of a job log. On a GitHub
  * runner each line of output can be a workflow command, so a newline in a reply
@@ -802,17 +1000,17 @@ export function logSafe(text) {
  * skipped. Printed whether or not the run fails on it: a passing gate that
  * skipped DNS should say so.
  */
-export function describeNotChecked(outcome) {
+export function describeNotChecked(outcome, hide = (text) => text) {
   if (outcome.areas.length === 0) return [];
   const lines = [
     `Not checked: ${outcome.areas.map((a) => a.label).join("; ")}`,
   ];
   const unreachable = outcome.pageUnreachable;
   if (unreachable?.message)
-    lines.push(`Page unreachable: ${logSafe(unreachable.message)}`);
+    lines.push(`Page unreachable: ${logSafe(hide(unreachable.message))}`);
   if (unreachable?.redirectHost) {
     lines.push(
-      `It redirects to another host: ${logSafe(unreachable.redirectHost)}`,
+      `It redirects to another host: ${logSafe(hide(unreachable.redirectHost))}`,
     );
   }
   return lines;

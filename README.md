@@ -96,6 +96,16 @@ vulnradar scan <url> [options]
 
 Every request carries `User-Agent: vulnradar-cli/<version>`.
 
+### Addresses in the log
+
+A target is sent as you type it, but printed without its username, password,
+query or fragment: in progress lines, in errors, in what the server says back,
+and where the `--json` result repeats it. Where the address cannot be read for
+certain, only its scheme is shown. A downloaded `--report` is the server's file
+and is not changed, so without `--out` its addresses are printed as the server
+wrote them. Your CI system may also print the command line itself: keep secrets
+in a masked variable.
+
 ### Rate limits
 
 A 429 when starting a scan is one of three things:

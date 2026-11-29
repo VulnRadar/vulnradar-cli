@@ -29,6 +29,10 @@ import {
   cancelScan,
   isScanIdSegment,
   insecureApiBase,
+  displayUrl,
+  redactUrls,
+  redactArguments,
+  redactEchoes,
   BLOCKING_INCOMPLETE,
   INCOMPLETE_LABELS,
   SLOT_BACKOFF_SECONDS,
@@ -2796,5 +2800,382 @@ test("cli: the report goes to --out, never to a file name the reply suggests", a
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ── The target in a log ─────────────────────────────────────────────────
+// A target can carry a username, a password or a token, and a CI log is read
+// by more people than the one who holds them.
+
+const BS = String.fromCharCode(92);
+const NBSP = String.fromCharCode(160);
+
+// The awkward spellings the Action's redaction is tested with in
+// VulnRadar/vulnradar.dev, and what a log may show of each.
+const SHOWN_TARGETS = [
+  ["https://u:p@ss@host/path?q#f", "https://host/path"],
+  ["https://u:p#x@host/", "https://(not shown)"],
+  ["https://u@host", "https://host/"],
+  ["https://host/p@th", "https://host/p@th"],
+  ["https://host:8443/x?k=v", "https://host:8443/x"],
+  ["https://host?email=a@b.test&token=t0ps3cret", "https://(not shown)"],
+  ["u:p@host/x", "host/x"],
+  [" https://u:p@host/", "https://host/"],
+  ["https://u:p\n@host/", "https://host/"],
+  ["https:///u:p@host/", "https://host/"],
+  [`https:/${BS}u:p@host/`, "https://host/"],
+  [`https:${BS}${BS}u:p@host/`, "https://host/"],
+  ["http:u:p@host/", "host/"],
+  ["HTTPS://U:P@HOST/", "https://host/"],
+  [" https:///u:p@host/", "https://host/"],
+  [`${NBSP}https://u:p@host/`, "https://host/"],
+  ["//u:p@host/", "host/"],
+  [`https://u:p@host${BS}x`, "https://host/x"],
+  [`https://h${BS}@u:p@host`, "https://h/"],
+  ["https://user:s3cret@[::1", "https://(not shown)"],
+];
+
+/** Every username and password a URL parser reads out of `input`. */
+function credentialsIn(input) {
+  const found = [];
+  for (const spelling of [input, `https://${input.trim()}`]) {
+    if (!URL.canParse(spelling)) continue;
+    const url = new URL(spelling);
+    for (const part of [url.username, url.password]) {
+      if (part !== "") found.push(decodeURIComponent(part));
+    }
+  }
+  return found;
+}
+
+test("displayUrl: shows no username, password, query or fragment", () => {
+  let withCredentials = 0;
+  for (const [input, shown] of SHOWN_TARGETS) {
+    assert.equal(displayUrl(input), shown, JSON.stringify(input));
+    const credentials = credentialsIn(input);
+    if (credentials.length > 0) withCredentials++;
+    // Looked for after the scheme: a one-letter password is in "https".
+    const rest = displayUrl(input).replace(/^[a-z]+:\/\//, "");
+    for (const credential of credentials) {
+      assert.ok(!rest.includes(credential), JSON.stringify(input));
+    }
+    assert.deepEqual(credentialsIn(displayUrl(input)), []);
+  }
+  // A table nothing could read credentials from would prove nothing.
+  assert.ok(withCredentials >= 13);
+});
+
+test("redactUrls: redacts addresses in a message and leaves the rest", () => {
+  assert.equal(
+    redactUrls('{"error":"cannot read https://u:pw@host/a?t=1"}'),
+    '{"error":"cannot read https://host/a"}',
+  );
+  const harmless =
+    "See https://vulnradar.dev/docs/p@th, could not write build@2/out#5.md";
+  assert.equal(redactUrls(harmless, "https://u:pw@example.com"), harmless);
+});
+
+test("redactArguments: an argument echoed in an error shows no secret", () => {
+  assert.equal(
+    redactArguments("Unexpected argument: u:pw@host/a?t=1"),
+    "Unexpected argument: host/a",
+  );
+  assert.equal(
+    redactArguments("Unknown flag: --url=u:pw@host/a?t=1"),
+    "Unknown flag: --url=host/a",
+  );
+  assert.equal(redactArguments("Unknown flag: --nope"), "Unknown flag: --nope");
+});
+
+/** The spelling the server stores an address in and repeats back. */
+function storedSpelling(input) {
+  const trimmed = input.trim();
+  const url = new URL(
+    /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`,
+  );
+  url.hostname = new URL(`http://${url.hostname}`).hostname;
+  url.hash = "";
+  return url.href;
+}
+
+for (const target of [
+  "http:user:s3cret@example.com/",
+  "https:user:s3cret@example.com/x",
+  "mongodb://admin:s3cret@DB.Example.com",
+  "ssh://u:s3cret@ex%61mple.com",
+  "ssh://EXAMPLE.com:8443/p?token=abc123#f",
+  `https://example.com${BS}@u:s3cret@other.com/`,
+  "user:s3cret@example.com/?token=abc123",
+]) {
+  test(`redaction: the server's spelling of ${JSON.stringify(target)}`, () => {
+    const stored = storedSpelling(target);
+    for (const printed of [
+      redactUrls(`Could not connect to ${stored}`, target),
+      redactUrls(`Could not connect to ${target}`, target),
+      JSON.stringify(redactEchoes({ url: stored, raw: target }, target)),
+    ]) {
+      assert.doesNotMatch(printed, /s3c|abc1/, printed);
+    }
+  });
+}
+
+test("redactEchoes: other spellings of the target's secrets, keys included", () => {
+  const target = "https://user:s3cret@example.com/?token=abc123";
+  const printed = JSON.stringify(
+    redactEchoes(
+      {
+        crawl: { pages: [{ url: "https://example.com/?token=abc123" }] },
+        evidence: "GET https://user:s3cret@example.com/robots.txt",
+        seen: { "https://user:s3cret@example.com/a": 1 },
+      },
+      target,
+    ),
+  );
+  assert.doesNotMatch(printed, /s3c|abc1|user:/, printed);
+});
+
+test("redaction: quotes in a password, or around an address", () => {
+  for (const [target, secret] of [
+    ["https://u:p'w@example.com/", "p'w"],
+    ["https://u:it's@example.com/app?token=abc123", "it'|abc1"],
+    ["https://o'brien:s3cret@example.com/", "o'|s3c"],
+    ['https://u:p"w9@example.com/', "w9@"],
+    ["u:s3cret@example.com", "s3c"],
+  ]) {
+    const stored = storedSpelling(target);
+    for (const message of [
+      `could not fetch ${stored}: refused`,
+      `could not fetch '${stored}'`,
+      `could not fetch '${target}': refused`,
+    ]) {
+      for (const printed of [
+        redactUrls(message, target),
+        redactEchoes({ message }, target).message,
+      ]) {
+        assert.doesNotMatch(printed, new RegExp(secret), printed);
+      }
+    }
+  }
+});
+
+test("redaction: a finding that shares a name with the login is left alone", () => {
+  const target = "https://admin:admin@staging.example.com/";
+  const result = {
+    evidence:
+      "Emails disclosed: admin@example.org, sysadmin@example.org, webmaster@example.org",
+    links: [
+      "mailto:admin@staging.example.com",
+      "write to admin@staging.example.com",
+      "https://staging.example.com/admin",
+    ],
+  };
+  assert.deepEqual(redactEchoes(result, target), result);
+  assert.equal(redactUrls(result.evidence, target), result.evidence);
+});
+
+test("redaction: a query that ends like a sentence does", () => {
+  for (const end of ["]", ")", "!", "."]) {
+    const target = `https://example.com/?token=abc123${end}`;
+    const stored = storedSpelling(target);
+    for (const printed of [
+      redactUrls(`could not fetch ${stored}`, target),
+      redactEchoes({ url: stored }, target).url,
+    ]) {
+      assert.doesNotMatch(printed, /abc1/, printed);
+    }
+  }
+});
+
+test("redaction: credentials the stored spelling moved into the path", () => {
+  const target = "https:/user:s3cret@example.com/p/";
+  const stored = storedSpelling(target);
+  assert.ok(stored.startsWith("https://https/user:s3cret@"), stored);
+  const cut = stored.replace(/\/$/, "");
+  for (const printed of [
+    redactUrls(`Could not connect to ${cut}`, target),
+    redactEchoes({ url: cut }, target).url,
+  ]) {
+    assert.doesNotMatch(printed, /s3c/);
+  }
+});
+
+test("redaction: punctuation after an address does not hide its secret", () => {
+  for (const [target, secret] of [
+    ["https://example.com/p?token=abc123", "abc1"],
+    ["https://user:s3cret@[::1]", "s3c"],
+    ["https://user:s3cret@example.com:8443/", "s3c"],
+    ["example.com/p?token=abc123", "abc1"],
+    ["//user:s3cret@example.com", "s3c"],
+    ["[::1]?token=abc123", "abc1"],
+  ]) {
+    const message = `Could not reach ${target}. Tried (${target}): ${target},`;
+    for (const printed of [
+      redactUrls(message, target),
+      redactEchoes({ message }, target).message,
+    ]) {
+      assert.ok(!printed.includes(secret), printed);
+      assert.ok(printed.endsWith(","), printed);
+    }
+  }
+});
+
+test("redaction: an address that only resembles the target is left alone", () => {
+  const target = "https://example.com/p?id=1";
+  const others = {
+    next: "https://example.com/p?id=10",
+    elsewhere: "https://other.example/?id=1",
+  };
+  assert.deepEqual(redactEchoes(others, target), others);
+  assert.equal(
+    redactEchoes({ url: target }, target).url,
+    "https://example.com/p",
+  );
+});
+
+test("redaction: percent encoding in a shown address is kept", () => {
+  const target = "https://u:pw@example.com/caf%C3%A9";
+  assert.equal(
+    redactEchoes({ url: target }, target).url,
+    "https://example.com/caf%C3%A9",
+  );
+});
+
+test("redaction: a long reply is read in linear time", () => {
+  const started = Date.now();
+  redactUrls("a.".repeat(200_000), "https://u:pw@example.com");
+  redactUrls(`${"?".repeat(200_000)}://`, "https://u:pw@example.com");
+  displayUrl("?".repeat(200_000));
+  assert.ok(Date.now() - started < 5_000);
+});
+
+test("redactEchoes: only the echo of the target changes", () => {
+  const target = "https://user:s3cret@example.com/p?token=abc123#top";
+  const result = {
+    url: "https://user:s3cret@example.com/p?token=abc123",
+    findings: [{ evidence: "https://example.com/p?x=1", count: 2 }],
+    nested: { seen: [target, null, true] },
+    note: `No answer from ${target} today`,
+  };
+  assert.deepEqual(redactEchoes(result, target), {
+    url: "https://example.com/p",
+    findings: [{ evidence: "https://example.com/p?x=1", count: 2 }],
+    nested: { seen: ["https://example.com/p", null, true] },
+    note: "No answer from https://example.com/p today",
+  });
+  const plain = { url: "https://example.com/p" };
+  assert.deepEqual(redactEchoes(plain, "https://example.com/p"), plain);
+});
+
+/** Where a run may write a report; nothing here expects it to exist. */
+const reportPath = () =>
+  path.join(tmpdir(), `vulnradar-redact-${process.pid}.md`);
+
+const SECRET_TARGET = "https://user:s3cret@example.com/p?token=abc123#top";
+const SECRET_SCAN = ["scan", SECRET_TARGET, ...SCAN_ARGS.slice(2)];
+
+/** Nothing the run wrote carries the target's username, password or token. */
+function assertNoSecret({ stdout, stderr }) {
+  assert.doesNotMatch(`${stdout}\n${stderr}`, /s3c|abc1|user:/);
+}
+
+test("cli: the target is printed without its secrets and sent unchanged", async () => {
+  const run = await runCli(SECRET_SCAN, {
+    routes: routesFor(completedWith({})),
+  });
+  assert.equal(run.code, EXIT.OK);
+  assert.match(run.stdout, /Started scan s1 for https:\/\/example\.com\/p$/m);
+  assertNoSecret(run);
+  assert.equal(run.requests[0].body.url, SECRET_TARGET);
+});
+
+test("cli: --json does not echo the target's secrets back", async () => {
+  const run = await runCli([...SECRET_SCAN, "--json"], {
+    routes: routesFor(
+      completedWith({ url: SECRET_TARGET.replace("#top", "") }),
+    ),
+  });
+  assert.equal(run.code, EXIT.OK);
+  assert.equal(JSON.parse(run.stdout).url, "https://example.com/p");
+  assertNoSecret(run);
+});
+
+for (const [name, routes] of [
+  [
+    "a refused start",
+    {
+      "/scan": {
+        status: 400,
+        body: { error: `Invalid URL: ${SECRET_TARGET}` },
+      },
+    },
+  ],
+  [
+    "a refused start cut off inside the address",
+    {
+      "/scan": {
+        status: 400,
+        body: { error: `${"x".repeat(165)} ${SECRET_TARGET}` },
+      },
+    },
+  ],
+  [
+    "a failed scan",
+    routesFor({ status: "failed", error: `Cannot reach ${SECRET_TARGET}` }),
+  ],
+  [
+    "an unreachable page",
+    routesFor(
+      completedWith({
+        incomplete: ["page-unreachable"],
+        pageUnreachable: { message: `No answer from ${SECRET_TARGET}` },
+      }),
+    ),
+  ],
+  [
+    "a refused report",
+    routesFor(completedWith({}), {
+      "/history/": {
+        status: 403,
+        body: { error: `No report for ${SECRET_TARGET}` },
+      },
+    }),
+  ],
+]) {
+  test(`cli: ${name} does not print the target's secrets`, async () => {
+    const run = await runCli(
+      [...SECRET_SCAN, "--json", "--report", "md", "--out", reportPath()],
+      { routes },
+    );
+    assert.notEqual(run.code, EXIT.OK);
+    assert.match(run.stderr, /example\.com/);
+    assertNoSecret(run);
+  });
+}
+
+test("cli: a raw echo is redacted before its percent signs are removed", async () => {
+  const run = await runCli(
+    ["scan", "user:s3cret@example.com/?a=%41bc123", ...SCAN_ARGS.slice(2)],
+    {
+      routes: routesFor({
+        status: "failed",
+        error: "Cannot reach user:s3cret@example.com/?a=%41bc123",
+      }),
+    },
+  );
+  assert.equal(run.code, EXIT.ERROR);
+  assert.doesNotMatch(`${run.stdout}\n${run.stderr}`, /s3c|bc1|user:/);
+});
+
+test("cli: an argument error does not print an address's secrets", async () => {
+  for (const args of [
+    [SECRET_TARGET, "--api-key", "k"],
+    ["user:s3cret@example.com", "--api-key", "k"],
+    [...SECRET_SCAN, "user:s3cret@example.com/second"],
+    [...SECRET_SCAN, "--max-high", SECRET_TARGET],
+    ["scan", "--url=user:s3cret@example.com/?token=abc123", "--api-key", "k"],
+  ]) {
+    const run = await runCli([...args, "--json"]);
+    assert.equal(run.code, EXIT.ERROR);
+    assertNoSecret(run);
   }
 });
