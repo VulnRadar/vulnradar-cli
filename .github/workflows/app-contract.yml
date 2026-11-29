@@ -1,0 +1,36 @@
+name: Website lists
+
+# The CLI copies two lists from the website: the areas a scan can report as not
+# checked, and the report formats. This compares them with the website's main
+# branch. It is not a pull request check, because a change on the website would
+# then block unrelated work here.
+
+on:
+  schedule:
+    - cron: "47 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  compare:
+    name: Compare with the website
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Compare the lists
+        run: node scripts/app-contract.mjs

@@ -50,9 +50,10 @@ Things that are easy to break:
 - **With `--json`, stdout is one JSON document** and nothing else.
 - **Shared with the website.** `INCOMPLETE_LABELS` and `REPORT_FORMATS` in
   `lib.mjs` copy lists in
-  [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev). The
-  GitHub Action and GitLab template there implement the same gate, so a change
-  to what counts or what fails belongs in all three.
+  [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev); a
+  weekly workflow runs `scripts/app-contract.mjs` to compare them. The GitHub
+  Action and GitLab template there implement the same gate, so a change to what
+  counts or what fails belongs in all three.
 - **Published files** are listed in `files` in `package.json`. A new module has
   to be added there.
 

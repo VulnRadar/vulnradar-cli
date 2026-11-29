@@ -58,8 +58,8 @@ export const REPORT_FORMATS = {
  *
  * The CLI ships alone (no dependencies, nothing imported from the app), so the
  * map is a copy of lib/scanner/incomplete-labels.ts in VulnRadar/vulnradar.dev.
- * Nothing in this repository can check the copy against it, so a new area there
- * has to be added here by hand. An unknown slug is still printed as itself
+ * A weekly workflow compares the two (scripts/app-contract.mjs), and a new area
+ * there is added here by hand. An unknown slug is still printed as itself
  * rather than dropped: a shorter list would read as a more complete scan than
  * it was.
  */
