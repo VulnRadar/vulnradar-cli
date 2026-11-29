@@ -788,7 +788,7 @@ export function incompleteOutcome(
 const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
 // Only matches where a scheme starts, so a long word is read once.
 const SCHEME_IN_WORD = /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\//i;
-const WORD = /[^\s"'<>`]+/g;
+const WORD = /[^\s"<>`]+/g;
 
 /** An address as the server reads it, a bare host given https://. */
 function parseAddress(text) {
@@ -845,13 +845,28 @@ function secretsOf(text) {
   return [typed, parseAddress(text)].filter(Boolean).flatMap((url) => {
     // The parser leaves the host of ssh:// as typed; the server does not.
     const host = decoded(url.hostname).toLowerCase();
+    const login = `login ${decoded(url.username)}:${decoded(url.password)}`;
+    // A name or a password alone counts only at the same host: the "admin" of
+    // an email address in a finding is not the admin the target signs in as.
+    const both = url.username && url.password;
     return [
-      url.username && `user ${decoded(url.username)}`,
-      url.password && `password ${decoded(url.password)}`,
+      (url.username || url.password) && (both ? login : `${host} ${login}`),
       url.search && `${host} ${url.search}`,
       url.hash && `${host} ${url.hash}`,
     ].filter(Boolean);
   });
+}
+
+/**
+ * Where an address ends, short of what a sentence puts after it, which would
+ * read as part of its query. A "]" can close an IPv6 host, so it stays where
+ * there is a "[".
+ */
+function addressEnd(word) {
+  const closers = word.includes("[") ? ".,;:!)}'" : ".,;:!)}']";
+  let end = word.length;
+  while (end > 0 && closers.includes(word[end - 1])) end--;
+  return end;
 }
 
 /** The spelling the server stores an address in, less its fragment. */
@@ -869,20 +884,26 @@ function canonical(text) {
 function echoOf(target) {
   const typed = target.trim();
   if (!mayHoldSecret(typed)) return () => null;
-  const secrets = new Set(secretsOf(typed));
+  // An echo is read short of its ending, so the target counts that way too.
+  const secrets = new Set(
+    [typed, typed.slice(0, addressEnd(typed))].flatMap(secretsOf),
+  );
   const stored = canonical(typed);
   // "https:/u:pw@host" is stored with the credentials in its path, where no
   // parser reads them as credentials.
-  const passwords = [typed, `https://${typed}`]
+  const logins = [typed, `https://${typed}`]
     .filter((spelling) => URL.canParse(spelling))
-    .map((spelling) => new URL(spelling).password)
-    .filter(Boolean);
+    .map((spelling) => new URL(spelling))
+    .filter((url) => url.password)
+    .map((url) => `${url.username}:${url.password}@`);
   return (address) => {
     // The target itself is shown as typed: the stored spelling can have lost
     // the backslash that marks part of it as a password.
     if (
       (stored !== null && canonical(address) === stored) ||
-      passwords.some((password) => address.includes(`${password}@`))
+      logins.some(
+        (login) => address.startsWith(login) || address.includes(`/${login}`),
+      )
     ) {
       return displayUrl(typed);
     }
@@ -898,20 +919,19 @@ function eachAddress(text, show) {
     if (!mayHoldSecret(word)) return word;
     // Keep what comes before the address: "--url=" or an opening bracket.
     let at = word.search(SCHEME_IN_WORD);
-    if (at === -1) at = /^[({]*(?:[\w-]+=)?/.exec(word)[0].length;
-    // And what a sentence put after it, which would read as part of a query.
-    // A "]" can close an IPv6 host, so it stays where there is a "[".
-    const closers = word.includes("[") ? ".,;:!)}" : ".,;:!)}]";
-    let end = word.length;
-    while (end > at && closers.includes(word[end - 1])) end--;
+    if (at === -1) at = /^[({']*(?:[\w-]+=)?/.exec(word)[0].length;
+    const end = Math.max(at, addressEnd(word));
     return word.slice(0, at) + show(word.slice(at, end)) + word.slice(end);
   });
 }
 
-/** A target with a space in it would be read as two words, so it goes first. */
+/**
+ * A target no word can hold whole (a space or a double quote in it) is
+ * replaced first.
+ */
 function wholeTarget(text, target) {
   const typed = target.trim();
-  return /\s/.test(typed)
+  return mayHoldSecret(typed) && /[\s"<>`]/.test(typed)
     ? String(text).split(typed).join(displayUrl(typed))
     : String(text);
 }

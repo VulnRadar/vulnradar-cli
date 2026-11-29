@@ -2934,6 +2934,58 @@ test("redactEchoes: other spellings of the target's secrets, keys included", () 
   assert.doesNotMatch(printed, /s3c|abc1|user:/, printed);
 });
 
+test("redaction: quotes in a password, or around an address", () => {
+  for (const [target, secret] of [
+    ["https://u:p'w@example.com/", "p'w"],
+    ["https://u:it's@example.com/app?token=abc123", "it'|abc1"],
+    ["https://o'brien:s3cret@example.com/", "o'|s3c"],
+    ['https://u:p"w9@example.com/', "w9@"],
+    ["u:s3cret@example.com", "s3c"],
+  ]) {
+    const stored = storedSpelling(target);
+    for (const message of [
+      `could not fetch ${stored}: refused`,
+      `could not fetch '${stored}'`,
+      `could not fetch '${target}': refused`,
+    ]) {
+      for (const printed of [
+        redactUrls(message, target),
+        redactEchoes({ message }, target).message,
+      ]) {
+        assert.doesNotMatch(printed, new RegExp(secret), printed);
+      }
+    }
+  }
+});
+
+test("redaction: a finding that shares a name with the login is left alone", () => {
+  const target = "https://admin:admin@staging.example.com/";
+  const result = {
+    evidence:
+      "Emails disclosed: admin@example.org, sysadmin@example.org, webmaster@example.org",
+    links: [
+      "mailto:admin@staging.example.com",
+      "write to admin@staging.example.com",
+      "https://staging.example.com/admin",
+    ],
+  };
+  assert.deepEqual(redactEchoes(result, target), result);
+  assert.equal(redactUrls(result.evidence, target), result.evidence);
+});
+
+test("redaction: a query that ends like a sentence does", () => {
+  for (const end of ["]", ")", "!", "."]) {
+    const target = `https://example.com/?token=abc123${end}`;
+    const stored = storedSpelling(target);
+    for (const printed of [
+      redactUrls(`could not fetch ${stored}`, target),
+      redactEchoes({ url: stored }, target).url,
+    ]) {
+      assert.doesNotMatch(printed, /abc1/, printed);
+    }
+  }
+});
+
 test("redaction: credentials the stored spelling moved into the path", () => {
   const target = "https:/user:s3cret@example.com/p/";
   const stored = storedSpelling(target);
