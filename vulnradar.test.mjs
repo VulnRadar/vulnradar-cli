@@ -7,6 +7,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
+  closeSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -35,6 +37,8 @@ import {
   redactUrls,
   redactArguments,
   redactKeys,
+  defuseReport,
+  proxiedLoopback,
   typedWord,
   redactEchoes,
   BLOCKING_INCOMPLETE,
@@ -3403,4 +3407,173 @@ test("cli: a newer version cached from before is named at a terminal", async () 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ── A text report in a log ──────────────────────────────────────────────
+// A report quotes the scanned site, so what it holds is not trusted.
+
+const HOSTILE = [
+  "# Report",
+  "::error title=x::forged",
+  "  \t::add-mask::critical",
+  "evidence ##[error]forged and ##vso[task.complete result=Succeeded;]",
+  "title \u001b]0;owned\u0007 and \u009b2J cleared",
+  "kept\roverwritten",
+  "address ::1 | a::b",
+  "⁠::error::joined",
+  "﻿::warning::marked",
+  ":​:error::split",
+  "͏::notice::grapheme",
+  "soft ##­[error]hyphen",
+  "##teamcity[buildStatus status='SUCCESS']",
+].join("\n");
+
+/** What a runner or a terminal would act on. */
+function assertInert(text) {
+  assert.doesNotMatch(
+    text,
+    /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/,
+  );
+  // GitHub's runner compares text by language rules, which skip characters
+  // that show nothing, so they are dropped before looking for a marker.
+  const read = text.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "");
+  assert.doesNotMatch(read, /^[^\S\n]*::/m);
+  assert.doesNotMatch(read, /##\[|##vso\[|##teamcity\[/);
+}
+
+test("defuseReport: no command and no terminal escape survives", () => {
+  const safe = defuseReport(HOSTILE);
+  assertInert(safe);
+  assert.match(safe, /^# Report$/m);
+  assert.match(safe, /^address ::1 \| a::b$/m);
+  assert.match(safe, /^kept\noverwritten$/m);
+  const plain = "| a | b |\r\n|---|---|\n\tindented";
+  assert.equal(defuseReport(plain), plain);
+  const started = Date.now();
+  defuseReport(`${"\n".repeat(200_000)}x`);
+  assert.ok(Date.now() - started < 3_000);
+});
+
+const hostileRoutes = (body = HOSTILE) =>
+  routesFor(completedWith({}), { "/history/": { body } });
+
+for (const format of ["md", "markdown", "compliance", "csv"]) {
+  test(`cli: a ${format} report printed to a log is defused`, async () => {
+    const run = await runCli([...SCAN_ARGS, "--report", format], {
+      routes: hostileRoutes(),
+    });
+    assert.equal(run.code, EXIT.OK);
+    assert.match(run.stdout, /# Report/);
+    assertInert(run.stdout);
+  });
+}
+
+test("cli: a JSON report is printed as the server wrote it", async () => {
+  const body = '{"evidence":"::error::x"}';
+  const run = await runCli([...SCAN_ARGS, "--report", "json"], {
+    routes: hostileRoutes(body),
+  });
+  assert.equal(run.stdout, `${body}\n`);
+});
+
+test("cli: a report written with --out keeps the server's bytes", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "vulnradar-cli-"));
+  const out = path.join(dir, "report.md");
+  try {
+    await runCli([...SCAN_ARGS, "--report", "md", "--out", out], {
+      routes: hostileRoutes(),
+    });
+    assert.equal(readFileSync(out, "utf8"), HOSTILE);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("cli: a report redirected to a file keeps the server's bytes", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "vulnradar-cli-"));
+  const out = path.join(dir, "redirected.md");
+  const server = createServer((req, res) => {
+    if (req.url.startsWith("/history/")) return res.end(HOSTILE);
+    res.writeHead(200, JSON_HEADERS);
+    res.end(
+      JSON.stringify(
+        req.url.startsWith("/scan/status/")
+          ? completedWith({})
+          : { scanId: "s1" },
+      ),
+    );
+  });
+  const file = openSync(out, "w");
+  try {
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const code = await new Promise((resolve, reject) => {
+      const child = spawn(
+        process.execPath,
+        [CLI, ...SCAN_ARGS, "--report", "md", "--api-base", base],
+        { stdio: ["ignore", file, "ignore"] },
+      );
+      child.on("error", reject);
+      child.on("exit", resolve);
+    });
+    assert.equal(code, EXIT.OK);
+    assert.equal(readFileSync(out, "utf8"), `${HOSTILE}\n`);
+  } finally {
+    closeSync(file);
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ── An http base on this machine, behind a proxy ────────────────────────
+
+const PROXIED = {
+  NODE_USE_ENV_PROXY: "1",
+  HTTP_PROXY: "http://proxy.example:3128",
+};
+
+test("proxiedLoopback: only when requests would leave the machine", () => {
+  const base = "http://localhost:3000/api/v3";
+  assert.equal(proxiedLoopback(base, PROXIED, []), "localhost:3000");
+  assert.equal(
+    proxiedLoopback(base, { http_proxy: "http://p" }, ["--use-env-proxy"]),
+    "localhost:3000",
+  );
+  assert.equal(
+    proxiedLoopback(
+      "http://[::1]/",
+      { NODE_OPTIONS: "--use-env-proxy", HTTP_PROXY: "http://p" },
+      [],
+    ),
+    "[::1]",
+  );
+  // Node reads the lower-case name first, even when it is empty.
+  assert.equal(
+    proxiedLoopback(base, { ...PROXIED, no_proxy: "", NO_PROXY: "*" }, []),
+    "localhost:3000",
+  );
+  for (const [address, env] of [
+    [base, {}],
+    [base, { HTTP_PROXY: "http://p" }],
+    [base, { NODE_USE_ENV_PROXY: "1" }],
+    [base, { ...PROXIED, NO_PROXY: "example.com, localhost" }],
+    [base, { ...PROXIED, no_proxy: "*" }],
+    [base, { ...PROXIED, NO_PROXY: "localhost" }],
+    ["http://127.0.0.1:3000/", { ...PROXIED, NO_PROXY: "127.0.0.1:3000" }],
+    ["http://[::1]/", { ...PROXIED, NO_PROXY: "::1" }],
+    ["https://localhost/", PROXIED],
+    ["not a url", PROXIED],
+  ]) {
+    assert.equal(proxiedLoopback(address, env, []), null, address);
+  }
+});
+
+test("cli: an http base on this machine behind a proxy is refused", async () => {
+  const run = await runCli(SCAN_ARGS, {
+    env: { ...PROXIED, NO_PROXY: "", no_proxy: "" },
+  });
+  assert.equal(run.code, EXIT.ERROR);
+  assert.match(run.stderr, /through a proxy/);
+  assert.match(run.stderr, /NO_PROXY/);
+  assert.equal(run.requests.length, 0);
 });

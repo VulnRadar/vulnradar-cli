@@ -220,6 +220,31 @@ export function insecureApiBase(apiBase) {
 }
 
 /**
+ * The host of an http:// API base on this machine whose requests Node would
+ * still send through a proxy, taking the key off it unencrypted, or null.
+ */
+export function proxiedLoopback(
+  apiBase,
+  env = process.env,
+  execArgv = process.execArgv,
+) {
+  if (!URL.canParse(apiBase)) return null;
+  const url = new URL(apiBase);
+  if (url.protocol !== "http:" || !isLoopbackHost(url.hostname)) return null;
+  const options = [...execArgv, ...(env.NODE_OPTIONS ?? "").split(/\s+/)];
+  const proxied =
+    env.NODE_USE_ENV_PROXY === "1" || options.includes("--use-env-proxy");
+  if (!proxied || !(env.http_proxy || env.HTTP_PROXY)) return null;
+  const names = [url.host, url.hostname, url.hostname.replace(/[[\]]/g, "")];
+  // The lower-case name wins, even empty, as it does for Node.
+  const direct = (env.no_proxy ?? env.NO_PROXY ?? "")
+    .toLowerCase()
+    .split(/[,\s]+/)
+    .some((entry) => entry === "*" || names.includes(entry));
+  return direct ? null : url.host;
+}
+
+/**
  * Parse `vulnradar scan <url> [flags]` argv (already sliced past `node script`).
  * Returns { command, url, apiKey, apiBase, crawl, maxCritical, maxHigh,
  * maxMedium, timeout, pollInterval, json, help, error, ... }. `error` is set
@@ -456,6 +481,10 @@ export function parseArgs(argv) {
     const host = insecureApiBase(out.apiBase);
     if (host) {
       out.error ??= `--api-base uses plain http:// to ${host}, which would send your API key unencrypted. Use https://, or pass --allow-insecure if you accept that.`;
+    }
+    const proxied = proxiedLoopback(out.apiBase);
+    if (proxied) {
+      out.error ??= `--api-base uses plain http:// to ${proxied}, and this environment sends such requests through a proxy, which would carry your API key unencrypted. Add the host to NO_PROXY, or pass --allow-insecure if you accept that.`;
     }
   }
 
@@ -1026,6 +1055,25 @@ export function redactEchoes(value, target) {
 export function logSafe(text) {
   // oxlint-disable-next-line no-control-regex -- removing them is the point
   return String(text).replace(/[\x00-\x1f\x7f%]/g, "");
+}
+
+/**
+ * A text report as a terminal or a CI log may show it. It quotes the scanned
+ * site, so control characters go, and the markers a CI runner reads as commands
+ * are broken with a backslash. Characters that show nothing go first: GitHub's
+ * runner skips them when it compares, so they can neither hide a marker nor
+ * break one.
+ */
+export function defuseReport(text) {
+  return (
+    text
+      .replace(/\r(?!\n)/g, "\n")
+      // oxlint-disable-next-line no-control-regex -- removing them is the point
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "")
+      .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "")
+      .replace(/^([^\S\n]*)::/gm, "$1\\::")
+      .replace(/##(?=\[|vso\[|teamcity\[)/g, "##\\")
+  );
 }
 
 /**

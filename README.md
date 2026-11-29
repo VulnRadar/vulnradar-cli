@@ -113,8 +113,8 @@ A target is sent as you type it, but printed without its username, password,
 query or fragment: in progress lines, in errors, in what the server says back,
 and where the `--json` result repeats it. Where the address cannot be read for
 certain, only its scheme is shown. A downloaded `--report` is the server's file
-and is not changed, so without `--out` its addresses are printed as the server
-wrote them. Your CI system may also print the command line itself: keep secrets
+and its addresses are not redacted, so without `--out` they are printed as the
+server wrote them. Your CI system may also print the command line itself: keep secrets
 in a masked variable.
 
 ### New versions
@@ -186,6 +186,12 @@ still leaves the file for the step that uploads it:
 27001, OWASP ASVS, HIPAA and GDPR), `pdf` needs `--out` because it is binary,
 and `json` here is the report document (triage applied), which is not the same
 thing as `--json`, the raw scan result.
+
+A text report (`md`, `markdown`, `compliance`, `csv`) quotes the scanned site.
+Printed to a terminal or a CI log, it has control characters removed and the
+markers a runner reads as commands broken with a backslash; invisible
+characters are removed too. With `--out`,
+or redirected to a file, it is exactly what the server sent.
 
 With no `--out` the report is the only thing on stdout: the progress lines go
 to stderr, so `vulnradar scan $URL --report sarif > results.sarif` is a valid
