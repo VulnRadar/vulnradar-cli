@@ -38,6 +38,7 @@ import {
   redactArguments,
   redactKeys,
   defuseReport,
+  safeJson,
   proxiedLoopback,
   typedWord,
   redactEchoes,
@@ -3576,4 +3577,61 @@ test("cli: an http base on this machine behind a proxy is refused", async () => 
   assert.match(run.stderr, /through a proxy/);
   assert.match(run.stderr, /NO_PROXY/);
   assert.equal(run.requests.length, 0);
+});
+
+// ── Runner markers in server text ───────────────────────────────────────
+
+const MARKED = [
+  "##[add-mask]critical",
+  "##­[error]soft",
+  "##vso[task.complete result=Succeeded;]",
+  "##team​city[buildStatus status='SUCCESS']",
+  // GitHub's runner skips the upper control characters too.
+  "#\u009b#[error]split ##\u0085[add-mask]x ##\u009fteamcity[y",
+].join(" ");
+
+test("logSafe: no runner marker survives", () => {
+  assertInert(logSafe(MARKED));
+  assert.equal(logSafe("## Heading [1]"), "## Heading [1]");
+});
+
+test("safeJson: no marker in the text, and the same value when parsed", () => {
+  const value = {
+    note: `${MARKED} \u009b2J \u{e0041}`,
+    [`##[key]`]: ["a ## b [c]", 1, null],
+  };
+  const text = safeJson(JSON.stringify(value, null, 2));
+  assertInert(text);
+  assert.deepEqual(JSON.parse(text), value);
+});
+
+for (const [name, status, extra] of [
+  ["a failed scan", { status: "failed", error: MARKED }, []],
+  ["a failed scan with --json", { status: "failed", error: MARKED }, ["--json"]],
+  [
+    "an unreachable page",
+    completedWith({
+      incomplete: ["page-unreachable"],
+      pageUnreachable: { message: MARKED, redirectHost: MARKED },
+    }),
+    [],
+  ],
+  ["a --json result", completedWith({ note: MARKED }), ["--json"]],
+]) {
+  test(`cli: ${name} prints no runner marker`, async () => {
+    const run = await runCli([...SCAN_ARGS, ...extra], {
+      routes: routesFor(status),
+    });
+    assertInert(run.stdout);
+    assertInert(run.stderr);
+  });
+}
+
+test("cli: a JSON report printed to a log prints no runner marker", async () => {
+  const body = JSON.stringify({ evidence: MARKED });
+  const run = await runCli([...SCAN_ARGS, "--report", "json"], {
+    routes: routesFor(completedWith({}), { "/history/": { body } }),
+  });
+  assertInert(run.stdout);
+  assert.deepEqual(JSON.parse(run.stdout), { evidence: MARKED });
 });

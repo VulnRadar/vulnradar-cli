@@ -1044,17 +1044,43 @@ export function redactEchoes(value, target) {
   return walk(value);
 }
 
+// A CI runner can read these as commands wherever they sit in a line. GitHub's
+// runner skips characters that show nothing when it compares, so those go first.
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+const MARKER = /##(?=\[|vso\[|teamcity\[)/g;
+const defuseMarkers = (text) =>
+  text.replace(INVISIBLE, "").replace(MARKER, "##\\");
+
 /**
  * Text the server wrote, made fit for one line of a job log. On a GitHub
  * runner each line of output can be a workflow command, so a newline in a reply
  * started a ::set-output or ::add-mask of its choosing, and a step that wraps
  * this output in ::error:: has the runner decode %0A back into a line break.
  * Control characters and the percent sign go, the same rule as log_safe in the
- * Action and the GitLab template.
+ * Action and the GitLab template, and runner markers are broken.
  */
 export function logSafe(text) {
   // oxlint-disable-next-line no-control-regex -- removing them is the point
-  return String(text).replace(/[\x00-\x1f\x7f%]/g, "");
+  return defuseMarkers(String(text).replace(/[\x00-\x1f\x7f-\x9f%]/g, ""));
+}
+
+/**
+ * A JSON document as it may be printed: runner markers, invisible characters
+ * and the upper control characters are written as \u escapes, so the text holds
+ * nothing to act on and parses to the same value.
+ */
+export function safeJson(text) {
+  const escape = (found) =>
+    Array.from(
+      { length: found.length },
+      (_, i) => `\\u${found.charCodeAt(i).toString(16).padStart(4, "0")}`,
+    ).join("");
+  return (
+    text
+      // oxlint-disable-next-line no-control-regex -- escaping them is the point
+      .replace(/[\x7f-\x9f\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, escape)
+      .replace(/(##(?:vso|teamcity)?)\[/g, "$1\\u005b")
+  );
 }
 
 /**
@@ -1070,9 +1096,9 @@ export function defuseReport(text) {
       .replace(/\r(?!\n)/g, "\n")
       // oxlint-disable-next-line no-control-regex -- removing them is the point
       .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "")
-      .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "")
+      .replace(INVISIBLE, "")
       .replace(/^([^\S\n]*)::/gm, "$1\\::")
-      .replace(/##(?=\[|vso\[|teamcity\[)/g, "##\\")
+      .replace(MARKER, "##\\")
   );
 }
 

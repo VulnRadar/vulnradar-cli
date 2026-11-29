@@ -54,8 +54,8 @@ v3.9.2; it is an older build without much of what is listed here.
   printed.
 - The API key is no longer repeated in error messages.
 - Text from the server cannot add lines to a job log.
-- A text report printed to a terminal or a CI log can no longer carry terminal
-  escapes or runner commands from the scanned site.
+- Reports, `--json` and messages printed to a terminal or a CI log can no
+  longer carry terminal escapes or runner commands from the scanned site.
 - A plain `http://` API base on this machine is refused when the environment
   would send those requests through a proxy.
 - A scan id from a reply cannot redirect a request, and the API key, to another

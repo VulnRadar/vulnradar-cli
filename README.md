@@ -187,11 +187,12 @@ still leaves the file for the step that uploads it:
 and `json` here is the report document (triage applied), which is not the same
 thing as `--json`, the raw scan result.
 
-A text report (`md`, `markdown`, `compliance`, `csv`) quotes the scanned site.
-Printed to a terminal or a CI log, it has control characters removed and the
-markers a runner reads as commands broken with a backslash; invisible
-characters are removed too. With `--out`,
-or redirected to a file, it is exactly what the server sent.
+A report quotes the scanned site. A text report (`md`, `markdown`,
+`compliance`, `csv`) printed to a terminal or a CI log has control and
+invisible characters removed and the markers a runner reads as commands broken
+with a backslash. `json` and `sarif` get the same protection as `\u` escapes,
+which parse to the same values, as does `--json`. With `--out`, or redirected to
+a file, a report is exactly what the server sent.
 
 With no `--out` the report is the only thing on stdout: the progress lines go
 to stderr, so `vulnradar scan $URL --report sarif > results.sarif` is a valid
