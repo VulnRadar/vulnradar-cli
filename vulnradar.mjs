@@ -25,6 +25,7 @@ import {
   redactArguments,
   redactKeys,
   defuseReport,
+  safeJson,
   typedWord,
   redactEchoes,
   buildScanBody,
@@ -237,14 +238,16 @@ function fail(text, extra = {}) {
   const message = hide(text);
   if (jsonMode && !resultPrinted) {
     process.stdout.write(
-      `${redactKeys(
-        JSON.stringify({
-          ok: false,
-          error: message,
-          ...(activeScanId === null ? {} : { scanId: activeScanId }),
-          ...redactEchoes(extra, target),
-        }),
-        apiKey,
+      `${safeJson(
+        redactKeys(
+          JSON.stringify({
+            ok: false,
+            error: message,
+            ...(activeScanId === null ? {} : { scanId: activeScanId }),
+            ...redactEchoes(extra, target),
+          }),
+          apiKey,
+        ),
       )}\n`,
     );
   }
@@ -275,14 +278,13 @@ function cancelOnSignal(scanId, apiBase, headers) {
       outcome.message = hide(outcome.message);
       console.error(outcome.message);
       if (jsonMode && !resultPrinted) {
-        process.stdout.write(
-          `${JSON.stringify({
-            ok: false,
-            error: `Interrupted by ${signal}. ${outcome.message}`,
-            scanId,
-            signal,
-          })}\n`,
-        );
+        const failure = JSON.stringify({
+          ok: false,
+          error: `Interrupted by ${signal}. ${outcome.message}`,
+          scanId,
+          signal,
+        });
+        process.stdout.write(`${safeJson(failure)}\n`);
       }
       process.exit(code);
     });
@@ -627,7 +629,7 @@ async function main() {
   if (opts.json) {
     const printed = JSON.stringify(redactEchoes(result, opts.url), null, 2);
     // The configured key only: a finding may show a key found on the site.
-    await writeStdout(`${redactKeys(printed, apiKey, false)}\n`);
+    await writeStdout(`${safeJson(redactKeys(printed, apiKey, false))}\n`);
     resultPrinted = true;
   }
   say(
@@ -695,10 +697,11 @@ async function main() {
         }
       } else {
         let text = bytes.toString("utf8");
-        // A file gets the server's bytes. A terminal or a log gets a text
-        // report with nothing in it to act on; JSON escapes its own strings.
-        if (!["json", "sarif"].includes(opts.report) && !stdoutIsFile()) {
-          text = defuseReport(text);
+        // A file gets the server's bytes. A terminal or a log gets a report
+        // with nothing in it to act on.
+        if (!stdoutIsFile()) {
+          const isJson = ["json", "sarif"].includes(opts.report);
+          text = isJson ? safeJson(text) : defuseReport(text);
         }
         await writeStdout(text.endsWith("\n") ? text : `${text}\n`);
       }
