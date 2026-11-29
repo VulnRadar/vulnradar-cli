@@ -110,6 +110,20 @@ and is not changed, so without `--out` its addresses are printed as the server
 wrote them. Your CI system may also print the command line itself: keep secrets
 in a masked variable.
 
+### New versions
+
+At a terminal, `vulnradar scan` tells you when npm has a newer version. It asks
+`registry.npmjs.org` for the latest version number at most once a day, waits no
+more than 1.5 seconds, sends nothing about you or the scan, and installs
+nothing. The answer is kept in `vulnradar/update.json` in your cache folder
+(`XDG_CACHE_HOME`, `LOCALAPPDATA` on Windows, otherwise `~/.cache`; without a
+folder to keep it in, nothing is checked).
+
+It never runs with `--json`, when stderr is not a terminal, or under CI (`CI`,
+`GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `TEAMCITY_VERSION`,
+`CODEBUILD_BUILD_ID`, `TF_BUILD` or `JENKINS_URL` set). Turn it off with
+`VULNRADAR_NO_UPDATE_CHECK=1` or `NO_UPDATE_NOTIFIER=1`.
+
 ### Rate limits
 
 A 429 when starting a scan is one of three things:

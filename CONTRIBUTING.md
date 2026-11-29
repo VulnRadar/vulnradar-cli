@@ -25,6 +25,7 @@ API key or a real server. To try a change against a deployment, set
 | -------------------- | ------------------------------------------------------------------------------------------------------ |
 | `vulnradar.mjs`      | The program: requests, the poll loop, signals, the report, printing and the exit code.                 |
 | `lib.mjs`            | Pure helpers, tested without a process: argument parsing, the gate, retries, redaction, the help text. |
+| `notice.mjs`         | The notice that npm has a newer version. The only file that reads or writes a cache.                   |
 | `vulnradar.test.mjs` | Unit tests, and tests that run the real program against the stand-in server.                           |
 | `package.test.mjs`   | Checks on what ships: the file list, no dependencies, and what the workflows must keep doing.          |
 
