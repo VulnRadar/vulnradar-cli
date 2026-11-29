@@ -5,7 +5,7 @@ is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
 
 ## Unreleased
 
-## 0.3.0 - 2026-11-28
+## 0.3.0 - 2026-11-29
 
 The first release from this repository, and the first on npm since 0.1.1. This
 release fixes several ways a secret or text from a scanned site could reach a
