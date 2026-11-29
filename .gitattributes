@@ -1,0 +1,12 @@
+# LF everywhere, on every machine. npm publishes the bytes on disk, so a
+# checkout with CRLF would pack a different tarball than CI does, and a CRLF
+# shebang line does not run on Linux or macOS.
+* text=auto eol=lf
+
+# Never touched.
+*.png binary
+*.jpg binary
+*.gif binary
+*.tgz binary
+*.gz binary
+*.zip binary

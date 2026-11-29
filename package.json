@@ -3,10 +3,13 @@
   "version": "0.2.0",
   "description": "Run a VulnRadar scan from the command line and gate CI on the findings.",
   "license": "GPL-3.0",
+  "author": "RejectModders",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/VulnRadar/vulnradar.dev.git",
-    "directory": "cli"
+    "url": "git+https://github.com/VulnRadar/vulnradar-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/VulnRadar/vulnradar-cli/issues"
   },
   "type": "module",
   "bin": {
@@ -30,7 +33,6 @@
     "security",
     "scanner",
     "ci",
-    "sast",
     "dast"
   ],
   "homepage": "https://vulnradar.dev/docs/cli"

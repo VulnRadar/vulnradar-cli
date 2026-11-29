@@ -38,9 +38,10 @@ export const EXIT = {
 /**
  * What `--report <format>` accepts.
  *
- * The same list the server has in app/api/v3/history/[id]/report/route.ts,
- * which serves SARIF, Markdown, CSV, the compliance crosswalk, PDF and JSON.
- * `binary` marks the format that is not text and so cannot go to stdout.
+ * The same list the server has in app/api/v3/history/[id]/report/route.ts
+ * (VulnRadar/vulnradar.dev), which serves SARIF, Markdown, CSV, the compliance
+ * crosswalk, PDF and JSON. `binary` marks the format that is not text and so
+ * cannot go to stdout.
  */
 export const REPORT_FORMATS = {
   json: {},
@@ -56,11 +57,11 @@ export const REPORT_FORMATS = {
  * The areas `result.incomplete` can list, in the words the dashboard uses.
  *
  * The CLI ships alone (no dependencies, nothing imported from the app), so the
- * map is a copy of lib/scanner/incomplete-labels.ts. tests/repo/
- * scan-gate-parity.test.ts holds its slugs equal to the app's, so a new area
- * cannot start appearing here as a raw slug. An unknown slug is still printed
- * as itself rather than dropped: a shorter list would read as a more complete
- * scan than it was.
+ * map is a copy of lib/scanner/incomplete-labels.ts in VulnRadar/vulnradar.dev.
+ * Nothing in this repository can check the copy against it, so a new area there
+ * has to be added here by hand. An unknown slug is still printed as itself
+ * rather than dropped: a shorter list would read as a more complete scan than
+ * it was.
  */
 export const INCOMPLETE_LABELS = {
   dns: "DNS records",
@@ -282,11 +283,11 @@ export function parseArgs(argv) {
   // The user is told it failed when it did not.
   //
   // --poll-interval 0 is legitimate. GET /scan/status deliberately does not
-  // charge quota (see the comment in app/api/v3/scan/status/[id]/route.ts,
-  // which explains that charging per poll could exhaust a key's daily limit
-  // before one deep scan finished), so a fast poll costs nothing but
-  // requests, and the test suite uses 0 to keep runs quick. Only negative is
-  // meaningless.
+  // charge quota (see the comment in app/api/v3/scan/status/[id]/route.ts in
+  // VulnRadar/vulnradar.dev, which explains that charging per poll could
+  // exhaust a key's daily limit before one deep scan finished), so a fast poll
+  // costs nothing but requests, and the test suite uses 0 to keep runs quick.
+  // Only negative is meaningless.
   //
   // --max-critical and --max-high are at least 0 for the same reason: a
   // negative max means "every run fails", and -1 only means "disabled" for
