@@ -32,6 +32,8 @@ import {
   displayUrl,
   redactUrls,
   redactArguments,
+  redactKeys,
+  typedWord,
   redactEchoes,
   BLOCKING_INCOMPLETE,
   INCOMPLETE_LABELS,
@@ -3178,4 +3180,183 @@ test("cli: an argument error does not print an address's secrets", async () => {
     assert.equal(run.code, EXIT.ERROR);
     assertNoSecret(run);
   }
+});
+
+// ── The API key in a log ────────────────────────────────────────────────
+
+// Built at run time, so no file holds anything shaped like a key.
+const SHAPED_KEY = ["vr_live_", "ab12cd34".repeat(8)].join("");
+/** A self-hosted deployment can use another prefix. */
+const OTHER_KEY = ["selfhosted_", "9f8e7d6c".repeat(4)].join("");
+
+/** Nothing the run wrote holds the secret part of either key. */
+function assertNoKey({ stdout, stderr }) {
+  assert.doesNotMatch(`${stdout}\n${stderr}`, /ab12cd34|9f8e7d6c/);
+}
+
+test("redactKeys: the configured key and anything shaped like one", () => {
+  assert.equal(
+    redactKeys(`bad key ${OTHER_KEY}.`, `${OTHER_KEY}\n`),
+    "bad key (API key).",
+  );
+  assert.equal(
+    redactKeys(`saw ${SHAPED_KEY.slice(0, 30)} in it`),
+    "saw vr_live_(hidden) in it",
+  );
+  // A value this short would blank ordinary words.
+  assert.equal(redactKeys("kick the tyres", "k"), "kick the tyres");
+});
+
+for (const [name, args] of [
+  ["a value joined to --api-key", [`--api-key=${SHAPED_KEY}`]],
+  ["a value joined to an unknown flag", [`--token=${OTHER_KEY}`]],
+  ["a stray key", [SHAPED_KEY]],
+  ["a key where a number goes", ["--max-high", SHAPED_KEY]],
+  ["a key where a report format goes", ["--report", SHAPED_KEY]],
+]) {
+  test(`cli: ${name} is not printed`, async () => {
+    const run = await runCli([...SCAN_ARGS, ...args, "--json"]);
+    assert.equal(run.code, EXIT.ERROR);
+    assertNoKey(run);
+  });
+}
+
+test("typedWord: a long word is not repeated, a short one or a URL is", () => {
+  for (const word of [
+    "scam",
+    "--fail-on-incompletes",
+    "https://example.com/a/second/page",
+  ]) {
+    assert.equal(typedWord(word), word);
+  }
+  assert.equal(typedWord(OTHER_KEY), "(43 characters, not shown)");
+});
+
+// The same mistakes with a key that has no prefix to recognise it by, and no
+// configured key to compare it with.
+for (const [name, args] of [
+  ["a misspelled flag and a space", ["--apikey", OTHER_KEY]],
+  ["a short flag", ["-k", OTHER_KEY]],
+  ["a short flag with the key joined on", [`-k${OTHER_KEY}`]],
+  ["a missing flag name", [OTHER_KEY]],
+  ["an empty --api-key", ["--api-key", "--timeout", "30", OTHER_KEY]],
+  ["a number flag", ["--max-high", OTHER_KEY]],
+  ["a report flag", ["--report", OTHER_KEY]],
+]) {
+  test(`cli: an unrecognised key after ${name} is not printed`, async () => {
+    const run = await runCli(["scan", "https://t.example", ...args, "--json"]);
+    assert.equal(run.code, EXIT.ERROR);
+    assertNoKey(run);
+  });
+}
+
+test("cli: an unrecognised key in the command's place is not printed", async () => {
+  const run = await runCli([OTHER_KEY, "--json"]);
+  assert.equal(run.code, EXIT.ERROR);
+  assert.match(run.stderr, /Unknown command/);
+  assertNoKey(run);
+});
+
+test("cli: a key with space before it is sent without the space", async () => {
+  const run = await runCli(
+    ["scan", "https://target.example", "--poll-interval", "0"],
+    {
+      env: { VULNRADAR_TOKEN: `\n ${OTHER_KEY}` },
+      routes: routesFor(completedWith({})),
+    },
+  );
+  assert.equal(run.code, EXIT.OK);
+  assert.equal(run.requests[0].headers.authorization, `Bearer ${OTHER_KEY}`);
+});
+
+test("redactKeys: the start of the configured key is hidden too", () => {
+  assert.equal(
+    redactKeys(`no key ${OTHER_KEY.slice(0, 20)}...`, OTHER_KEY),
+    "no key (API key)...",
+  );
+});
+
+test("cli: --json keeps a finding's own key-shaped evidence", async () => {
+  const found = ["vr_live_", "0f".repeat(32)].join("");
+  const run = await runCli(
+    ["scan", "https://target.example", "--api-key", OTHER_KEY, "--json"],
+    { routes: routesFor(completedWith({ evidence: found })) },
+  );
+  assert.equal(run.code, EXIT.OK);
+  assert.equal(JSON.parse(run.stdout).evidence, found);
+});
+
+test("cli: a key typed where the command goes is not printed", async () => {
+  const run = await runCli([SHAPED_KEY, "--json"]);
+  assert.equal(run.code, EXIT.ERROR);
+  assert.match(run.stderr, /Unknown command/);
+  assertNoKey(run);
+});
+
+test("cli: the key from the environment is not repeated in an error", async () => {
+  const run = await runCli(["scan", "https://target.example", OTHER_KEY], {
+    env: { VULNRADAR_TOKEN: OTHER_KEY },
+  });
+  assert.equal(run.code, EXIT.ERROR);
+  assertNoKey(run);
+});
+
+test("cli: a key the server repeats back is not printed", async () => {
+  const run = await runCli(
+    ["scan", "https://target.example", "--api-key", OTHER_KEY, "--json"],
+    {
+      routes: {
+        "/scan": { status: 401, body: { error: `Unknown key ${OTHER_KEY}` } },
+      },
+    },
+  );
+  assert.equal(run.code, EXIT.ERROR);
+  assert.match(run.stderr, /Unknown key \(API key\)/);
+  assertNoKey(run);
+});
+
+test("cli: a key inside the --json result is not printed", async () => {
+  const run = await runCli(
+    ["scan", "https://target.example", "--api-key", OTHER_KEY, "--json"],
+    { routes: routesFor(completedWith({ note: `used ${OTHER_KEY}` })) },
+  );
+  assert.equal(run.code, EXIT.OK);
+  assert.equal(JSON.parse(run.stdout).note, "used (API key)");
+  assertNoKey(run);
+});
+
+test("cli: a key given as the target is not printed", async () => {
+  const run = await runCli(
+    ["scan", SHAPED_KEY, "--api-key", OTHER_KEY, "--poll-interval", "0"],
+    { routes: routesFor(completedWith({})) },
+  );
+  assert.equal(run.code, EXIT.OK);
+  assertNoKey(run);
+});
+
+for (const [name, broken] of [
+  ["a line break", `${OTHER_KEY}\n${OTHER_KEY}`],
+  ["a character no header can carry", `${OTHER_KEY}☃`],
+]) {
+  test(`cli: a key holding ${name} is refused without being printed`, async () => {
+    const run = await runCli(["scan", "https://target.example", "--json"], {
+      env: { VULNRADAR_TOKEN: broken },
+    });
+    assert.equal(run.code, EXIT.ERROR);
+    assert.match(run.stderr, /the API key holds a character/);
+    assert.equal(run.requests.length, 0);
+    assertNoKey(run);
+  });
+}
+
+test("cli: a key with a newline after it still works", async () => {
+  const run = await runCli(
+    ["scan", "https://target.example", "--poll-interval", "0"],
+    {
+      env: { VULNRADAR_TOKEN: `${OTHER_KEY}\n` },
+      routes: routesFor(completedWith({})),
+    },
+  );
+  assert.equal(run.code, EXIT.OK);
+  assert.equal(run.requests[0].headers.authorization, `Bearer ${OTHER_KEY}`);
 });

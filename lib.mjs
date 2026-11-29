@@ -268,7 +268,7 @@ export function parseArgs(argv) {
     if (takeValue(name, raw) === null) return null;
     const n = Number(raw);
     if (!Number.isFinite(n)) {
-      out.error = `${name} expects a number, got "${raw}".`;
+      out.error = `${name} expects a number, got "${typedWord(raw)}".`;
       return null;
     }
     return n;
@@ -366,7 +366,7 @@ export function parseArgs(argv) {
         if (raw === null) break;
         const fmt = raw.toLowerCase();
         if (!Object.hasOwn(REPORT_FORMATS, fmt)) {
-          out.error ??= `${arg} expects one of: ${Object.keys(REPORT_FORMATS).join(", ")}. Got "${raw}".`;
+          out.error ??= `${arg} expects one of: ${Object.keys(REPORT_FORMATS).join(", ")}. Got "${typedWord(raw)}".`;
         } else {
           out.report = fmt;
         }
@@ -427,13 +427,16 @@ export function parseArgs(argv) {
         break;
       default:
         if (arg.startsWith("-")) {
-          out.error ??= `Unknown flag: ${arg}`;
+          // Only the name: a value joined on with = may be a key.
+          out.error ??= arg.includes("=")
+            ? `Unknown flag: ${typedWord(arg.split("=")[0])}. A value goes after a space.`
+            : `Unknown flag: ${typedWord(arg)}`;
         } else if (out.command === undefined) {
           out.command = arg;
         } else if (out.url === undefined) {
           out.url = arg;
         } else {
-          out.error = `Unexpected argument: ${arg}`;
+          out.error = `Unexpected argument: ${typedWord(arg)}`;
         }
     }
   }
@@ -956,6 +959,36 @@ export function redactUrls(text, target = "") {
  */
 export function redactArguments(text) {
   return eachAddress(text, displayUrl);
+}
+
+/**
+ * A typed word as an error may repeat it. A long one that is not a URL may be a
+ * key or a password typed in the wrong place; no flag or command is that long.
+ */
+export function typedWord(word) {
+  return word.length <= 24 || /^https?:\/\//i.test(word)
+    ? word
+    : `(${word.length} characters, not shown)`;
+}
+
+// The shape of a VulnRadar key, whole or cut short.
+const KEY_SHAPE = /vr_live_[\w-]+/g;
+
+/**
+ * `text` without the API key. With `shaped`, anything that looks like a
+ * VulnRadar key goes too, the configured one or not.
+ */
+export function redactKeys(text, apiKey = "", shaped = true) {
+  const key = apiKey.trim();
+  let out = String(text);
+  // A very short value would blank ordinary words; no real key is that short.
+  if (key.length >= 8) out = out.split(key).join("(API key)");
+  // A reply may repeat only the start of a long key.
+  if (key.length >= 24) {
+    const start = key.slice(0, 16).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`${start}[\\w-]*`, "g"), "(API key)");
+  }
+  return shaped ? out.replace(KEY_SHAPE, "vr_live_(hidden)") : out;
 }
 
 /**

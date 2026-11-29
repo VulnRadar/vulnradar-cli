@@ -22,6 +22,8 @@ import {
   displayUrl,
   redactUrls,
   redactArguments,
+  redactKeys,
+  typedWord,
   redactEchoes,
   buildScanBody,
   classifyRateLimit,
@@ -71,11 +73,13 @@ const say = (msg) =>
   stdoutCarriesData ? console.error(hide(msg)) : console.log(hide(msg));
 
 /**
- * The target as typed. It and the server's echoes of it are printed without
- * their username, password, query or fragment.
+ * The target and the API key as given. The key is never printed. The target and
+ * the server's echoes of it are printed without their username, password, query
+ * or fragment.
  */
 let target = "";
-const hide = (text) => redactUrls(text, target);
+let apiKey = "";
+const hide = (text) => redactKeys(redactUrls(text, target), apiKey);
 
 /** The result document is on stdout, so a failure must not write a second one. */
 let resultPrinted = false;
@@ -222,12 +226,15 @@ function fail(text, extra = {}) {
   const message = hide(text);
   if (jsonMode && !resultPrinted) {
     process.stdout.write(
-      `${JSON.stringify({
-        ok: false,
-        error: message,
-        ...(activeScanId === null ? {} : { scanId: activeScanId }),
-        ...redactEchoes(extra, target),
-      })}\n`,
+      `${redactKeys(
+        JSON.stringify({
+          ok: false,
+          error: message,
+          ...(activeScanId === null ? {} : { scanId: activeScanId }),
+          ...redactEchoes(extra, target),
+        }),
+        apiKey,
+      )}\n`,
     );
   }
   console.error(message);
@@ -252,7 +259,7 @@ function cancelOnSignal(scanId, apiBase, headers) {
     process.once(signal, async () => {
       if (handling) return;
       handling = true;
-      console.error(`Received ${signal}, cancelling scan ${scanId}.`);
+      console.error(hide(`Received ${signal}, cancelling scan ${scanId}.`));
       const outcome = await cancelScan(apiBase, scanId, headers);
       outcome.message = hide(outcome.message);
       console.error(outcome.message);
@@ -274,6 +281,7 @@ function cancelOnSignal(scanId, apiBase, headers) {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   target = opts.url ?? "";
+  apiKey = opts.apiKey ?? "";
   jsonMode = opts.json === true;
   stdoutCarriesData = jsonMode || (Boolean(opts.report) && !opts.out);
 
@@ -307,7 +315,7 @@ async function main() {
   }
   if (opts.command !== "scan") {
     fail(
-      `Unknown command: ${redactArguments(opts.command)}. Did you mean "scan"?`,
+      `Unknown command: ${redactArguments(typedWord(opts.command))}. Did you mean "scan"?`,
     );
   }
   if (!opts.url) {
@@ -317,6 +325,14 @@ async function main() {
   if (!opts.apiKey) {
     fail(
       "Error: no API key. Pass --api-key or set VULNRADAR_TOKEN. Create one under Profile > Developer > API Keys.",
+    );
+  }
+  // fetch repeats a header it cannot send in its error, the whole key with it.
+  // Space around the key is dropped, and the key is sent without it.
+  const sent = opts.apiKey.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
+  if (/[\x00-\x1f\x7f]|[^\x00-\xff]/.test(sent)) {
+    fail(
+      "Error: the API key holds a character a key cannot have, such as a line break. Store the key as the secret's whole value, with nothing around it.",
     );
   }
 
@@ -334,7 +350,7 @@ async function main() {
   }
 
   const headers = {
-    Authorization: `Bearer ${opts.apiKey}`,
+    Authorization: `Bearer ${sent}`,
     "Content-Type": "application/json",
     // Names the client in the API's logs and rate-limit records, so a CI
     // integration is distinguishable from a browser or a script.
@@ -595,8 +611,9 @@ async function main() {
   }
   const incomplete = incompleteOutcome(result, opts);
   if (opts.json) {
-    const printed = redactEchoes(result, opts.url);
-    await writeStdout(`${JSON.stringify(printed, null, 2)}\n`);
+    const printed = JSON.stringify(redactEchoes(result, opts.url), null, 2);
+    // The configured key only: a finding may show a key found on the site.
+    await writeStdout(`${redactKeys(printed, apiKey, false)}\n`);
     resultPrinted = true;
   }
   say(

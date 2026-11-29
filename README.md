@@ -96,6 +96,10 @@ vulnradar scan <url> [options]
 
 Every request carries `User-Agent: vulnradar-cli/<version>`.
 
+The API key is left out of errors and of what the server says back. An error
+about a mistyped argument does not repeat a long word, in case it is a key, and
+an unknown flag written as `--name=value` is reported by its name only.
+
 ### Addresses in the log
 
 A target is sent as you type it, but printed without its username, password,

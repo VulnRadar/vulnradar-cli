@@ -48,6 +48,7 @@ v3.9.2; it is an older build without much of what is listed here.
 
 - A username, password, query or fragment in a scan address is no longer
   printed.
+- The API key is no longer repeated in error messages.
 - Text from the server cannot add lines to a job log.
 - A scan id from a reply cannot redirect a request, and the API key, to another
   path.
