@@ -23,7 +23,7 @@ API key or a real server. To try a change against a deployment, set
 
 | File                 | What it holds                                                                                          |
 | -------------------- | ------------------------------------------------------------------------------------------------------ |
-| `vulnradar.mjs`      | The program: arguments, requests, the poll loop, signals, the report, printing and the exit code.      |
+| `vulnradar.mjs`      | The program: requests, the poll loop, signals, the report, printing and the exit code.                 |
 | `lib.mjs`            | Pure helpers, tested without a process: argument parsing, the gate, retries, redaction, the help text. |
 | `vulnradar.test.mjs` | Unit tests, and tests that run the real program against the stand-in server.                           |
 | `package.test.mjs`   | Checks on what ships: the file list, no dependencies, and what the workflows must keep doing.          |
@@ -43,9 +43,9 @@ Things that are easy to break:
 
 - **Exit codes are the interface.** Pipelines act on them. Changing what one
   means is a breaking change.
-- **Everything printed goes through the redaction** (`say`, `fail`, or `hide`),
-  so the API key and the secrets in a target stay out of logs. Server text also
-  goes through `logSafe`.
+- **Anything printed that holds typed or server text goes through the
+  redaction** (`say`, `fail`, or `hide`), so the API key and the secrets in a
+  target stay out of logs. Server text also goes through `logSafe`.
 - **With `--json`, stdout is one JSON document** and nothing else.
 - **Shared with the website.** `INCOMPLETE_LABELS` and `REPORT_FORMATS` in
   `lib.mjs` copy lists in
@@ -62,7 +62,7 @@ Things that are easy to break:
 - Add what a user would notice to **Unreleased** in
   [CHANGELOG.md](CHANGELOG.md).
 - Update the README when a flag or a behavior changes; a test checks that every
-  flag is documented.
+  flag name appears in it.
 - CI has to pass on Linux, Windows and macOS.
 
 Releases are described in [RELEASING.md](RELEASING.md).
