@@ -280,8 +280,9 @@ npm test           # unit tests plus the spawned-CLI tests, with coverage
 ```
 
 Bugs and pull requests are welcome at
-[VulnRadar/vulnradar-cli](https://github.com/VulnRadar/vulnradar-cli). Changes
-are listed in the
+[VulnRadar/vulnradar-cli](https://github.com/VulnRadar/vulnradar-cli); see
+[CONTRIBUTING.md](https://github.com/VulnRadar/vulnradar-cli/blob/main/CONTRIBUTING.md)
+for the layout and how to send a change. Changes are listed in the
 [changelog](https://github.com/VulnRadar/vulnradar-cli/blob/main/CHANGELOG.md),
 and the release steps in
 [RELEASING.md](https://github.com/VulnRadar/vulnradar-cli/blob/main/RELEASING.md).

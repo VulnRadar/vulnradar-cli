@@ -37,7 +37,10 @@ a changed copy of it. These settings can:
    gh release create vX.Y.Z --verify-tag --title "vX.Y.Z" --notes-file notes.md
    ```
 
-   The release notes carry the changelog entry and the rollback steps below.
+   The release's title is the tag and nothing else. `notes.md` is that
+   version's whole section of `CHANGELOG.md`, without its heading. The
+   changelog stays in the repository too, because people who install from npm
+   do not see GitHub releases.
 
 5. Watch the **Release** workflow. It refuses a tag that does not match
    `package.json` and the changelog, is not on `main`, or has no green CI run.
