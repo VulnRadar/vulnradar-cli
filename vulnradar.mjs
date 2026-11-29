@@ -7,7 +7,7 @@
 // Node 18, which went end of life in April 2025 and is exercised by nothing
 // here.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { fstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import pkg from "./package.json" with { type: "json" };
 import { updateNotice } from "./notice.mjs";
@@ -24,6 +24,7 @@ import {
   redactUrls,
   redactArguments,
   redactKeys,
+  defuseReport,
   typedWord,
   redactEchoes,
   buildScanBody,
@@ -81,6 +82,15 @@ const say = (msg) =>
 let target = "";
 let apiKey = "";
 const hide = (text) => redactKeys(redactUrls(text, target), apiKey);
+
+/** Whether stdout was redirected to a file. */
+function stdoutIsFile() {
+  try {
+    return fstatSync(1).isFile();
+  } catch {
+    return false;
+  }
+}
 
 /** The result document is on stdout, so a failure must not write a second one. */
 let resultPrinted = false;
@@ -684,7 +694,12 @@ async function main() {
           reportError(`Could not write ${opts.out}: ${err?.message || err}`);
         }
       } else {
-        const text = bytes.toString("utf8");
+        let text = bytes.toString("utf8");
+        // A file gets the server's bytes. A terminal or a log gets a text
+        // report with nothing in it to act on; JSON escapes its own strings.
+        if (!["json", "sarif"].includes(opts.report) && !stdoutIsFile()) {
+          text = defuseReport(text);
+        }
         await writeStdout(text.endsWith("\n") ? text : `${text}\n`);
       }
     }
