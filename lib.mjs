@@ -1161,4 +1161,9 @@ A --report is downloaded before the thresholds are judged, so a run that exits
 1 still leaves the file for the step that uploads it. A report that cannot be
 fetched or written fails the run with 2 but never hides a failed gate: that
 still exits 1.
+
+Scan only sites you own or are authorized to test. Using vulnradar.dev:
+  Terms           https://vulnradar.dev/legal/terms
+  Privacy         https://vulnradar.dev/legal/privacy
+  Acceptable use  https://vulnradar.dev/legal/acceptable-use
 `;

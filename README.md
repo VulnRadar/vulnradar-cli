@@ -6,6 +6,13 @@ Action and the GitLab CI template, no dependencies (Node 22.12 or newer, the
 first Node 22 release where the JSON import it reads its own version with is
 stable; Node 18 reached end of life in April 2025 and is not tested anywhere).
 
+**Scan only sites you own or are authorized to test.** Scans on
+[vulnradar.dev](https://vulnradar.dev) are covered by its
+[Terms](https://vulnradar.dev/legal/terms),
+[Privacy Policy](https://vulnradar.dev/legal/privacy) and
+[Acceptable Use Policy](https://vulnradar.dev/legal/acceptable-use). A
+self-hosted server has its operator's own rules.
+
 ## Install
 
 ```
@@ -263,6 +270,28 @@ is its HTTP status and `statusCode` the API's own code from the body (for
 example `CONCURRENT_SCAN_LIMIT`). `failureKind` and `statusCode` are present
 only when the API sends them.
 
+## What the CLI sends
+
+To the API base (`vulnradar.dev` unless you change it), over HTTPS unless you
+point it at this machine or pass `--allow-insecure`:
+
+- your API key, in the `Authorization` header of every request
+- the URL to scan, exactly as you type it, including anything it carries
+- the options you set: `--scanners`, `--public` or `--private` and `--team-id`
+  in the request body; `--crawl` as a different address; and the report format,
+  `--apply-triage` and `--include-suppressed` in the report request
+- a `User-Agent` naming the CLI and its version, and a JSON content type
+
+It then asks for the scan's status and downloads the report if you ask for one.
+It asks the server to cancel the scan if the run is interrupted (`SIGINT` or
+`SIGTERM`), or on a timeout only with `--cancel-on-timeout`. As with any
+request, the server sees your IP address.
+
+The only other request is the check for a [new version](#new-versions), to
+`registry.npmjs.org`. The CLI has no telemetry and no analytics. On your machine
+it writes the report you ask for and the small file that check uses, creating
+their folders if needed.
+
 ## Example: GitHub Actions
 
 ```yaml
@@ -309,6 +338,8 @@ describes, not in a public issue.
 
 ## License
 
-[GPL-3.0](https://github.com/VulnRadar/vulnradar-cli/blob/main/LICENSE)
+Free software under the GNU General Public License, version 3
+([GPL-3.0](https://github.com/VulnRadar/vulnradar-cli/blob/main/LICENSE)). It
+comes with no warranty.
 
 Made by RejectModders, hosted by WSLATL.

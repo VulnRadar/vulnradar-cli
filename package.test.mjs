@@ -133,6 +133,22 @@ test("ci.yml: a user's install has no advisory and no deprecation", () => {
   assert.ok(matrix.includes("grep -qi 'deprecat' install.log"));
 });
 
+test("help and README: authorized use and the legal pages", () => {
+  for (const text of [USAGE, read("README.md")]) {
+    assert.match(text, /only sites you own or are authorized to test/i);
+    for (const page of ["terms", "privacy", "acceptable-use"]) {
+      assert.ok(text.includes(`https://vulnradar.dev/legal/${page}`), page);
+    }
+  }
+});
+
+test("README: says what is sent, and that nothing else is", () => {
+  const readme = read("README.md");
+  assert.match(readme, /no telemetry and no analytics/);
+  assert.ok(readme.includes("registry.npmjs.org"));
+  assert.match(readme, /GNU General Public License/);
+});
+
 test("SECURITY.md: exists and the README links it", () => {
   assert.match(read("SECURITY.md"), /security@vulnradar\.dev/);
   assert.ok(read("README.md").includes(`${REPOSITORY}/blob/main/SECURITY.md`));
