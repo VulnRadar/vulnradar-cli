@@ -19,6 +19,10 @@ import {
   describeNotChecked,
   describeProgress,
   logSafe,
+  displayUrl,
+  redactUrls,
+  redactArguments,
+  redactEchoes,
   buildScanBody,
   classifyRateLimit,
   createRetryPlan,
@@ -64,7 +68,14 @@ let jsonMode = false;
  */
 let stdoutCarriesData = false;
 const say = (msg) =>
-  stdoutCarriesData ? console.error(msg) : console.log(msg);
+  stdoutCarriesData ? console.error(hide(msg)) : console.log(hide(msg));
+
+/**
+ * The target as typed. It and the server's echoes of it are printed without
+ * their username, password, query or fragment.
+ */
+let target = "";
+const hide = (text) => redactUrls(text, target);
 
 /** The result document is on stdout, so a failure must not write a second one. */
 let resultPrinted = false;
@@ -120,7 +131,9 @@ function describeFetchError(err) {
  * line in the Action and the GitLab template.
  */
 function snippetOf(text) {
-  const flat = logSafe(text.replace(/\s+/g, " ").trim());
+  // Redacted before the cut, which could otherwise end inside a password and
+  // leave nothing that marks it as one.
+  const flat = logSafe(hide(text.replace(/\s+/g, " ").trim()));
   return flat.length > 200 ? `${flat.slice(0, 200)}...` : flat;
 }
 
@@ -205,14 +218,15 @@ function parsePollBody(text, status) {
  * success signal. Once the result is on stdout nothing more is written there:
  * two documents are not one document.
  */
-function fail(message, extra = {}) {
+function fail(text, extra = {}) {
+  const message = hide(text);
   if (jsonMode && !resultPrinted) {
     process.stdout.write(
       `${JSON.stringify({
         ok: false,
         error: message,
         ...(activeScanId === null ? {} : { scanId: activeScanId }),
-        ...extra,
+        ...redactEchoes(extra, target),
       })}\n`,
     );
   }
@@ -240,6 +254,7 @@ function cancelOnSignal(scanId, apiBase, headers) {
       handling = true;
       console.error(`Received ${signal}, cancelling scan ${scanId}.`);
       const outcome = await cancelScan(apiBase, scanId, headers);
+      outcome.message = hide(outcome.message);
       console.error(outcome.message);
       if (jsonMode && !resultPrinted) {
         process.stdout.write(
@@ -258,6 +273,7 @@ function cancelOnSignal(scanId, apiBase, headers) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
+  target = opts.url ?? "";
   jsonMode = opts.json === true;
   stdoutCarriesData = jsonMode || (Boolean(opts.report) && !opts.out);
 
@@ -274,7 +290,7 @@ async function main() {
   // success document has no such key. The exit code is the signal.)
   if (opts.error) {
     console.error(USAGE);
-    fail(`Error: ${opts.error}`);
+    fail(`Error: ${redactArguments(opts.error)}`);
   }
   if (opts.help) {
     // Asking for help and getting it is success, and it belongs on stdout.
@@ -290,7 +306,9 @@ async function main() {
     fail("Error: a command is required.");
   }
   if (opts.command !== "scan") {
-    fail(`Unknown command: ${opts.command}. Did you mean "scan"?`);
+    fail(
+      `Unknown command: ${redactArguments(opts.command)}. Did you mean "scan"?`,
+    );
   }
   if (!opts.url) {
     console.error(USAGE);
@@ -420,7 +438,7 @@ async function main() {
   // SIGINT or SIGTERM sent by whoever was watching for it took the default
   // action, and the abandoned scan held the account's concurrency slot.
   cancelOnSignal(scanId, opts.apiBase, headers);
-  say(`Started scan ${scanId} for ${opts.url}`);
+  say(`Started scan ${scanId} for ${displayUrl(opts.url)}`);
 
   // 2. Poll until it completes.
   const statusUrl = `${opts.apiBase}/scan/status/${encodeURIComponent(scanId)}`;
@@ -525,7 +543,7 @@ async function main() {
           ? body.failureKind
           : null;
       fail(
-        `Scan failed: ${logSafe(body.error || "unknown error")}${kind ? ` [${logSafe(kind)}]` : ""}`,
+        `Scan failed: ${logSafe(hide(body.error || "unknown error"))}${kind ? ` [${logSafe(kind)}]` : ""}`,
         kind ? { failureKind: kind } : {},
       );
     }
@@ -577,7 +595,8 @@ async function main() {
   }
   const incomplete = incompleteOutcome(result, opts);
   if (opts.json) {
-    await writeStdout(`${JSON.stringify(result, null, 2)}\n`);
+    const printed = redactEchoes(result, opts.url);
+    await writeStdout(`${JSON.stringify(printed, null, 2)}\n`);
     resultPrinted = true;
   }
   say(
@@ -590,7 +609,8 @@ async function main() {
   }
   // Always, to stderr, and whether or not the run fails on it: a passing gate
   // that never saw the page, or skipped DNS, has to say so.
-  for (const line of describeNotChecked(incomplete)) console.error(line);
+  for (const line of describeNotChecked(incomplete, hide))
+    console.error(hide(line));
 
   // 4. Download the report, if one was asked for.
   //
@@ -612,7 +632,7 @@ async function main() {
   if (opts.report) {
     const reportError = (message) => {
       reportFailed = true;
-      console.error(message);
+      console.error(hide(message));
     };
     const target = reportRequestUrl(opts.apiBase, scanId, opts);
     let bytes = null;
