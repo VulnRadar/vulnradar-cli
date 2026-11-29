@@ -31,18 +31,39 @@ function block(source, start, end, what) {
 }
 
 /**
- * Every area the website can report: the keys written out in its label map,
- * and the slugs the map takes from named constants.
+ * Every area the website can report: the keys of its label map, including the
+ * ones it takes from named constants and from other maps. A line of the map
+ * that cannot be followed to a slug is an error, because it may be a new area.
  */
 export function appSlugs(labels, constants) {
-  const map = block(labels, /const INCOMPLETE_LABELS\b/, /^};/m, "labels");
-  const written = [...map.matchAll(/^ {2}"?([a-z][a-z0-9-]*)"?:/gm)];
-  const named = constants.flatMap((source) => [
-    ...source.matchAll(/\b[A-Z_]*INCOMPLETE[A-Z_]*\s*=\s*"([a-z0-9-]+)"/g),
-  ]);
-  if (written.length === 0) throw new Error("could not read the labels");
-  if (named.length === 0) throw new Error("could not read the constants");
-  return [...new Set([...written, ...named].map((m) => m[1]))].sort();
+  const sources = [labels, ...constants];
+  const slugs = new Set();
+  const follow = (name) => {
+    const start = new RegExp(`const ${name}\\b[^=]*= \\{\n`);
+    const source = sources.find((text) => start.test(text));
+    if (!source) throw new Error(`could not find the map ${name}`);
+    const map = block(source, start, /^};/m, `map ${name}`);
+    for (const line of map.split("\n").slice(1)) {
+      // Entries sit two spaces in; deeper lines continue a value.
+      if (!/^ {2}[^ /*]/.test(line)) continue;
+      const spread = /^ {2}\.\.\.(\w+),/.exec(line);
+      const written = /^ {2}"?([a-z][a-z0-9-]*)"?:/.exec(line);
+      const computed = /^ {2}\[(\w+)\]:/.exec(line);
+      if (spread) follow(spread[1]);
+      else if (written) slugs.add(written[1]);
+      else if (computed) slugs.add(constant(computed[1]));
+      else throw new Error(`could not read the map line "${line.trim()}"`);
+    }
+  };
+  const constant = (name) => {
+    const value = new RegExp(`const ${name}\\s*=\\s*"([a-z0-9-]+)"`);
+    const found = sources.map((text) => value.exec(text)).find(Boolean);
+    if (!found) throw new Error(`could not find the constant ${name}`);
+    return found[1];
+  };
+  follow("INCOMPLETE_LABELS");
+  if (slugs.size === 0) throw new Error("could not read the labels");
+  return [...slugs].sort();
 }
 
 export function appFormats(route) {

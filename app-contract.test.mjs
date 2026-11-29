@@ -27,6 +27,12 @@ export function describe(areas) {
 `;
 const CONSTANTS = `
 export const CRAWL_TIME_LIMIT_INCOMPLETE = "crawl-time-limit";
+export const CRAWL_INCOMPLETE_LABELS: Record<string, string> = {
+  // a comment inside the map
+  [CRAWL_TIME_LIMIT_INCOMPLETE]:
+    "Some crawled pages",
+  "crawl-written": "A key written out in a spread map",
+};
 export const PAGE_UNREACHABLE_INCOMPLETE = "page-unreachable";
 export const PAGE_UNREACHABLE_LABEL = "The page itself";
 `;
@@ -42,6 +48,7 @@ test("appSlugs: written keys and the named constants", () => {
   assert.deepEqual(appSlugs(LABELS, [CONSTANTS]), [
     "bot-challenge",
     "crawl-time-limit",
+    "crawl-written",
     "dns",
     "live-fetch",
     "page-unreachable",
@@ -53,8 +60,18 @@ test("appFormats: the route's list", () => {
 });
 
 test("a file that changed shape is an error, not an empty list", () => {
-  assert.throws(() => appSlugs("export const x = 1;", [CONSTANTS]), /labels/);
-  assert.throws(() => appSlugs(LABELS, ["const y = 2;"]), /constants/);
+  const empty = "export const x = 1;";
+  assert.throws(() => appSlugs(empty, [CONSTANTS]), /INCOMPLETE_LABELS/);
+  assert.throws(() => appSlugs(LABELS, ["const y = 2;"]), /CRAWL_INCOMP/);
+  // A new area defined somewhere the check does not read must not pass.
+  for (const [line, name] of [
+    ["  ...WAF_LABELS,", /WAF_LABELS/],
+    ["  [WAF_INCOMPLETE]: WAF_LABEL,", /WAF_INCOMPLETE/],
+    ["  wafBlocked,", /wafBlocked/],
+  ]) {
+    const labels = LABELS.replace('  dns: "DNS records",', line);
+    assert.throws(() => appSlugs(labels, [CONSTANTS]), name, line);
+  }
   assert.throws(() => appFormats("const OTHER = [];"), /FORMATS/);
 });
 
