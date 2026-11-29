@@ -5,9 +5,16 @@ is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
 
 ## Unreleased
 
-Changes since 0.1.1, the latest version on npm. `package.json` says 0.2.0. A
-`vulnradar-cli-v0.2.0.tgz` is attached to the vulnradar.dev releases v3.9.0 to
-v3.9.2; it is an older build without much of what is listed here.
+## 0.3.0 - 2026-11-28
+
+The first release from this repository, and the first on npm since 0.1.1. This
+release fixes several ways a secret or text from a scanned site could reach a
+job log; see Security below. There is no 0.2.0 on npm: the
+`vulnradar-cli-v0.2.0.tgz` attached to the vulnradar.dev releases v3.9.0 to
+v3.9.2 is an older build without much of what is listed here.
+
+Exit code `3` for a bot challenge or an unreachable page needs a server that
+reports them. vulnradar.dev 3.9 does not.
 
 ### Changed
 

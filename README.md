@@ -234,6 +234,9 @@ threshold (`1`) wins over `3`. `--allow-incomplete` accepts the partial scan
 and keeps the printed notice. `--fail-on-incomplete` also exits `3` when any
 other area was skipped (DNS, TLS, a crawl that ran out of time).
 
+The server has to report this. vulnradar.dev 3.9 does not report a bot challenge
+or an unreachable page, so against it neither one makes the CLI exit `3`.
+
 ### Exit codes
 
 | Code  | Meaning                                                                                                                                  |
