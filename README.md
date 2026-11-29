@@ -277,17 +277,20 @@ point it at this machine or pass `--allow-insecure`:
 
 - your API key, in the `Authorization` header of every request
 - the URL to scan, exactly as you type it, including anything it carries
-- the options you set: `--crawl`, `--scanners`, `--public` or `--private`,
-  `--team-id`, and the report format and its flags
-- a `User-Agent` naming the CLI and its version
+- the options you set: `--scanners`, `--public` or `--private` and `--team-id`
+  in the request body; `--crawl` as a different address; and the report format,
+  `--apply-triage` and `--include-suppressed` in the report request
+- a `User-Agent` naming the CLI and its version, and a JSON content type
 
-It then asks for the scan's status, downloads the report if you ask for one, and
-asks the server to cancel the scan if the run is stopped. As with any request,
-the server sees your IP address.
+It then asks for the scan's status and downloads the report if you ask for one.
+It asks the server to cancel the scan if the run is interrupted (`SIGINT` or
+`SIGTERM`), or on a timeout only with `--cancel-on-timeout`. As with any
+request, the server sees your IP address.
 
 The only other request is the check for a [new version](#new-versions), to
 `registry.npmjs.org`. The CLI has no telemetry and no analytics. On your machine
-it writes the report you ask for and the small file that check uses.
+it writes the report you ask for and the small file that check uses, creating
+their folders if needed.
 
 ## Example: GitHub Actions
 
