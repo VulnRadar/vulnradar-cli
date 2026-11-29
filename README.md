@@ -281,3 +281,5 @@ describes, not in a public issue.
 ## License
 
 [GPL-3.0](https://github.com/VulnRadar/vulnradar-cli/blob/main/LICENSE)
+
+Made by RejectModders, hosted by WSLATL.

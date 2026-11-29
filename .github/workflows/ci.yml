@@ -101,7 +101,14 @@ jobs:
           mkdir -p "$consumer"
           cd "$consumer"
           npm init -y > /dev/null
-          npm install --ignore-scripts --no-audit --no-fund "../vulnradar-${version}.tgz"
+          # A user's install must be clean: no deprecation warning and no
+          # advisory.
+          npm install --ignore-scripts --no-fund "../vulnradar-${version}.tgz" 2>&1 | tee install.log
+          if grep -qi 'deprecat' install.log; then
+            echo "::error::Installing the packed CLI printed a deprecation warning."
+            exit 1
+          fi
+          npm audit
 
           # Through npx, so the Windows .cmd shim is what starts Node.
           got=$(npx --no-install vulnradar --version | tr -d '[:cntrl:]')

@@ -119,6 +119,20 @@ test("README: points at this repository and documents every flag", () => {
   for (const flag of flags) assert.ok(readme.includes(flag), flag);
 });
 
+test("package: keeps the project credits", () => {
+  assert.equal(pkg.author, "RejectModders");
+  const readme = read("README.md");
+  assert.match(readme, /made by RejectModders/i);
+  assert.match(readme, /hosted by WSLATL/i);
+});
+
+test("ci.yml: a user's install has no advisory and no deprecation", () => {
+  const matrix = job(workflow("ci.yml"), "cli-matrix");
+  assert.doesNotMatch(matrix, /--no-audit/);
+  assert.match(matrix, /^ {10}npm audit$/m);
+  assert.ok(matrix.includes("grep -qi 'deprecat' install.log"));
+});
+
 test("SECURITY.md: exists and the README links it", () => {
   assert.match(read("SECURITY.md"), /security@vulnradar\.dev/);
   assert.ok(read("README.md").includes(`${REPOSITORY}/blob/main/SECURITY.md`));
