@@ -5,6 +5,10 @@ is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
 
 ## Unreleased
 
+### Changed
+
+- The license is stated precisely, as GPL-3.0-only, with a copyright notice.
+
 ## 0.3.0 - 2026-11-29
 
 The first release from this repository, and the first on npm since 0.1.1. This

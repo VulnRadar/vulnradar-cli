@@ -6,6 +6,9 @@ Action and the GitLab CI template, no dependencies (Node 22.12 or newer, the
 first Node 22 release where the JSON import it reads its own version with is
 stable; Node 18 reached end of life in April 2025 and is not tested anywhere).
 
+Copyright (C) 2026 the VulnRadar authors. Licensed under the GNU General Public
+License v3.0 only. The VulnRadar name and logo are not covered by this licence.
+
 **Scan only sites you own or are authorized to test.** Scans on
 [vulnradar.dev](https://vulnradar.dev) are covered by its
 [Terms](https://vulnradar.dev/legal/terms),
@@ -348,8 +351,8 @@ describes, not in a public issue.
 
 ## License
 
-Free software under the GNU General Public License, version 3
-([GPL-3.0](https://github.com/VulnRadar/vulnradar-cli/blob/main/LICENSE)). It
-comes with no warranty.
+Free software under the GNU General Public License, version 3 only
+([GPL-3.0-only](https://github.com/VulnRadar/vulnradar-cli/blob/main/LICENSE)).
+It comes with no warranty.
 
 Made by RejectModders, hosted by WSLATL.
