@@ -7,7 +7,16 @@ is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
 
 ### Changed
 
+- The default API base is `https://vulnradar.dev/api/v4`, which vulnradar.dev
+  serves from 4.0. For an older self-hosted deployment pass `--api-base` ending
+  in `/api/v3`; v3 replies are still read in this release.
 - The license is stated precisely, as GPL-3.0-only, with a copyright notice.
+
+### Added
+
+- A refused request's id is printed and is in the `--json` failure document.
+- One notice on stderr when the server says the API version is deprecated.
+- An `X-VulnRadar-Client` header naming the CLI and its version.
 
 ## 0.3.0 - 2026-11-29
 

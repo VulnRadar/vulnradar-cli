@@ -24,6 +24,12 @@ import {
   redactUrls,
   redactArguments,
   redactKeys,
+  scanIdOf,
+  failureOf,
+  errorCode,
+  requestIdOf,
+  missingV4Hint,
+  deprecationNotice,
   defuseReport,
   safeJson,
   typedWord,
@@ -154,25 +160,45 @@ function snippetOf(text) {
 }
 
 /**
- * A failed response, read once: a snippet for the message, and the parsed
- * body when it was JSON so the caller can look at its `statusCode`.
+ * A failed response, read once: a snippet for the message, the parsed body
+ * when it was JSON, the API's code and the request's id.
  */
 async function readErrorBody(res) {
   let text;
   try {
     text = await res.text();
   } catch {
-    return { snippet: "(no body)", json: null, statusCode: undefined };
+    return { snippet: "(no body)", json: null };
   }
-  let json = null;
+  const json = jsonOrNull(text);
+  return {
+    snippet: snippetOf(text),
+    json,
+    code: errorCode(json),
+    requestId: requestIdOf(res.headers, json),
+  };
+}
+
+/** An error body as JSON, or null when it is anything else. */
+function jsonOrNull(text) {
   try {
-    json = JSON.parse(text);
+    return JSON.parse(text);
   } catch {
-    json = null;
+    return null;
   }
-  const statusCode =
-    json && typeof json.statusCode === "string" ? json.statusCode : undefined;
-  return { snippet: snippetOf(text), json, statusCode };
+}
+
+/** The request's id as it ends an error message, for a support request. */
+const ofRequest = (id) => (id ? ` (request ${id})` : "");
+
+/** A deprecated API is worth one line, not one per reply. */
+let deprecationSaid = false;
+function noteDeprecation(res) {
+  const notice = deprecationSaid ? null : deprecationNotice(res.headers);
+  if (notice) {
+    deprecationSaid = true;
+    console.error(notice);
+  }
 }
 
 /**
@@ -228,8 +254,9 @@ function parsePollBody(text, status) {
  * exist in CI, was being thrown away exactly when it mattered.
  *
  * The document is { ok: false, error, scanId?, status?, statusCode?,
- * failureKind? }: `status` is the HTTP status, `statusCode` the API's own
- * string code, `failureKind` why a scan that started then failed. A success
+ * requestId?, failureKind? }: `status` is the HTTP status, `statusCode` the
+ * API's own string code, `requestId` the refused request's id, `failureKind`
+ * why a scan that started then failed. A success
  * writes the raw result, which has no `ok` key, so the exit code is the
  * success signal. Once the result is on stdout nothing more is written there:
  * two documents are not one document.
@@ -371,6 +398,7 @@ async function main() {
     // Names the client in the API's logs and rate-limit records, so a CI
     // integration is distinguishable from a browser or a script.
     "User-Agent": `vulnradar-cli/${VERSION}`,
+    "X-VulnRadar-Client": `cli/${VERSION}`,
   };
   const endpoint = `${opts.apiBase}/scan${opts.crawl ? "/crawl" : ""}`;
 
@@ -394,7 +422,7 @@ async function main() {
     });
   };
 
-  // 1. Start the scan (returns a scanId; findings arrive via status polling).
+  // 1. Start the scan (returns its id; findings arrive via status polling).
   //
   // A 429 is one of three things (see classifyRateLimit). A busy slot is
   // waited out with a capped backoff, and that wait is added to the deadline
@@ -417,6 +445,7 @@ async function main() {
     } catch (err) {
       fail(`Could not reach ${endpoint}: ${describeFetchError(err)}`);
     }
+    noteDeprecation(createRes);
     if (createRes.ok) break;
     createError = await readErrorBody(createRes);
     if (createRes.status !== 429) break;
@@ -449,18 +478,19 @@ async function main() {
   }
   if (!createRes.ok) {
     fail(
-      `Failed to start scan (HTTP ${createRes.status}): ${createError.snippet}${createNote}`,
+      `Failed to start scan (HTTP ${createRes.status}): ${createError.snippet}${createNote}${missingV4Hint(createRes.status, opts.apiBase)}${ofRequest(createError.requestId)}`,
       {
         status: createRes.status,
-        ...(createError.statusCode
-          ? { statusCode: createError.statusCode }
+        ...(createError.code ? { statusCode: createError.code } : {}),
+        ...(createError.requestId
+          ? { requestId: createError.requestId }
           : {}),
       },
     );
   }
   const created = await readJson(createRes, endpoint);
-  const scanId = created?.scanId;
-  if (!scanId) fail("No scanId in the response.");
+  const scanId = scanIdOf(created);
+  if (!scanId) fail("No scan id in the response.");
   if (!isScanIdSegment(scanId)) {
     fail("The API returned a scan id that cannot be used in a URL.");
   }
@@ -499,27 +529,27 @@ async function main() {
             signal: AbortSignal.timeout(FINAL_POLL_TIMEOUT_MS),
           })
         : await fetchBounded(statusUrl, { headers });
+      noteDeprecation(statusRes);
       const text = await statusRes.text();
       if (!statusRes.ok) {
         // 401 and 403 will not fix themselves: the key is wrong or the scan
         // is not this caller's. Anything else is worth another try.
         if (statusRes.status === 401 || statusRes.status === 403) {
+          const requestId = requestIdOf(statusRes.headers, jsonOrNull(text));
           fail(
-            `Not authorized to read scan ${scanId} (HTTP ${statusRes.status}).`,
-            { status: statusRes.status },
+            `Not authorized to read scan ${scanId} (HTTP ${statusRes.status}).${ofRequest(requestId)}`,
+            { status: statusRes.status, ...(requestId ? { requestId } : {}) },
           );
         }
         // The API's own "Scan not found" means the scan is gone (deleted
         // while polling), not that the network blinked. A bare or HTML 404 is
         // as likely to be a gateway, so that one is still retried.
         if (statusRes.status === 404) {
-          let parsed = null;
-          try {
-            parsed = JSON.parse(text);
-          } catch {
-            parsed = null;
-          }
-          if (parsed?.error === "Scan not found") {
+          const parsed = jsonOrNull(text);
+          if (
+            errorCode(parsed) === "SCAN_NOT_FOUND" ||
+            parsed?.error === "Scan not found"
+          ) {
             fail(`Scan ${scanId} not found (deleted while polling?).`, {
               status: 404,
             });
@@ -575,7 +605,7 @@ async function main() {
           ? body.failureKind
           : null;
       fail(
-        `Scan failed: ${logSafe(hide(body.error || "unknown error"))}${kind ? ` [${logSafe(kind)}]` : ""}`,
+        `Scan failed: ${logSafe(hide(failureOf(body) || "unknown error"))}${kind ? ` [${logSafe(kind)}]` : ""}`,
         kind ? { failureKind: kind } : {},
       );
     }
@@ -674,10 +704,11 @@ async function main() {
         headers,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
+      noteDeprecation(res);
       if (!res.ok) {
-        const { snippet } = await readErrorBody(res);
+        const { snippet, requestId } = await readErrorBody(res);
         reportError(
-          `Could not download the ${opts.report} report (HTTP ${res.status}): ${snippet}`,
+          `Could not download the ${opts.report} report (HTTP ${res.status}): ${snippet}${ofRequest(requestId)}`,
         );
       } else {
         bytes = Buffer.from(await res.arrayBuffer());
