@@ -145,7 +145,7 @@ test("help and README: authorized use and the legal pages", () => {
 test("README: says what is sent, and that nothing else is", () => {
   const readme = read("README.md");
   assert.match(readme, /no telemetry and no analytics/);
-  assert.ok(readme.includes("registry.npmjs.org"));
+  assert.match(readme, /The only other request is the check for a \[new version\]/);
   assert.match(readme, /GNU General Public License/);
 });
 
