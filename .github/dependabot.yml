@@ -20,6 +20,8 @@ updates:
           - "*"
 
   # The linter and scanner images CI builds from .github/tools/Dockerfile.
+  # The cooldown below does not apply to the ghcr.io images, because Dependabot
+  # has no publication date for them: check a release's age before merging.
   - package-ecosystem: "docker"
     directory: "/.github/tools"
     schedule:
