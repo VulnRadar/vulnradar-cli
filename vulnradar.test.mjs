@@ -3741,7 +3741,7 @@ for (const code of ["DAILY_LIMIT", "API_QUOTA_EXCEEDED"]) {
     });
     assert.equal(run.code, EXIT.ERROR);
     assert.equal(run.requests.length, 1);
-    assert.match(run.stderr, new RegExp(`\(request ${REQUEST_ID}\)`));
+    assert.ok(run.stderr.includes(`(request ${REQUEST_ID})`), run.stderr);
     const failure = JSON.parse(run.stdout);
     assert.equal(failure.statusCode, code);
     assert.equal(failure.requestId, REQUEST_ID);
