@@ -89,8 +89,49 @@ export const INCOMPLETE_LABELS = {
  */
 export const BLOCKING_INCOMPLETE = ["bot-challenge", "page-unreachable"];
 
-/** The `statusCode` the API puts on a 429 for "you already have a scan running". */
+/** The code the API puts on a 429 for "you already have a scan running". */
 export const CONCURRENT_SCAN_LIMIT = "CONCURRENT_SCAN_LIMIT";
+
+// A budget spent for hours, so a retry cannot help.
+const SPENT_FOR_THE_DAY = ["DAILY_LIMIT", "API_QUOTA_EXCEEDED"];
+
+// shortcut: v4 says id, errorMessage and code where v3 said scanId, error and
+// statusCode. Both are read for one release; drop the v3 names in the next.
+export const scanIdOf = (created) => created?.id ?? created?.scanId;
+export const failureOf = (status) => status?.errorMessage ?? status?.error;
+
+/** The API's own code on an error body, or undefined. */
+export function errorCode(body) {
+  const code = body?.code ?? body?.statusCode;
+  return typeof code === "string" ? code : undefined;
+}
+
+/** The id a reply gives for its request, if it is shaped like one. */
+export function requestIdOf(headers, body) {
+  const id = body?.requestId ?? headers?.get?.("x-request-id");
+  return typeof id === "string" && /^[\w.-]{1,64}$/.test(id) ? id : undefined;
+}
+
+/** What to add to a refused start that may be a server without API v4. */
+export function missingV4Hint(status, apiBase) {
+  return status === 404 && /\/api\/v4\/?$/.test(apiBase)
+    ? " This server may not serve API v4: for an older deployment pass --api-base ending in /api/v3."
+    : "";
+}
+
+/**
+ * The one line for a reply that says its API version is going away, or null.
+ * Only a date the reply's Sunset header parses to is repeated.
+ */
+export function deprecationNotice(headers) {
+  const sunset = headers.get("sunset");
+  if (!headers.get("deprecation") && !sunset) return null;
+  const at = new Date(sunset ?? "");
+  const until = Number.isNaN(at.getTime())
+    ? ""
+    : ` It stops working on ${at.toISOString().slice(0, 10)}.`;
+  return `Notice: the API version at this --api-base is deprecated.${until} Update the CLI, or move --api-base to /api/v4.`;
+}
 
 /**
  * How long to wait for a scan slot when the 429 carries no Retry-After, which
@@ -113,7 +154,7 @@ export const MAX_RETRY_AFTER_RETRIES = 3;
 export const CANCEL_TIMEOUT_MS = 3000;
 
 export const DEFAULTS = {
-  apiBase: "https://vulnradar.dev/api/v3",
+  apiBase: "https://vulnradar.dev/api/v4",
   crawl: false,
   maxCritical: 0,
   maxHigh: 0,
@@ -551,7 +592,14 @@ export function retryAfterSeconds(header, now = Date.now()) {
  * `headers` is anything with a `get(name)`, which a fetch Response has.
  */
 export function classifyRateLimit(headers, body) {
-  if (body && body.statusCode === CONCURRENT_SCAN_LIMIT) return "concurrent";
+  const code = errorCode(body);
+  if (code === CONCURRENT_SCAN_LIMIT) return "concurrent";
+  // v4 describes the key's budget in the headers of every reply, so only the
+  // code says which limit was hit. The headers decide for a v3 reply.
+  if (SPENT_FOR_THE_DAY.includes(code)) return "daily";
+  // Any other code is a short limit, as the API asks clients to read one
+  // they do not know.
+  if (code) return "other";
   const policy = String(headers?.get?.("x-ratelimit-policy") ?? "");
   if (policy.toLowerCase() === "daily") return "daily";
   if (body && typeof body.resets_at === "string") return "daily";
@@ -586,7 +634,7 @@ export const MIN_REQUEST_BUDGET_MS = 250;
  *
  * Waiting for a slot honours Retry-After when the server sends one and
  * otherwise steps through SLOT_BACKOFF_SECONDS, inside SLOT_WAIT_CAP_SECONDS.
- * The server does not send one for this 429 today, so without the backoff the
+ * A v3 server sends none for this 429, so without the backoff the
  * retry never fired for the case a CI user actually hits: two pipelines
  * starting together, or a re-run of a job whose scan is still holding the
  * slot. The wait is at least a second so a Retry-After of 0 cannot spin.
@@ -607,7 +655,7 @@ export function createRetryPlan({
   if (kind === "daily") {
     return {
       retry: false,
-      note: " Your daily scan quota is spent, which a retry cannot fix, so the CLI does not retry it.",
+      note: " Your daily scan quota or your key's request budget is spent, which a retry cannot fix, so the CLI does not retry it.",
     };
   }
   if (kind === "concurrent") {

@@ -59,7 +59,7 @@ vulnradar scan <url> [options]
                          Profile > Developer > API Keys.
   --api-base <url>       API base URL. Override for a self-hosted deployment,
                          or set VULNRADAR_API_BASE (the flag wins).
-                         Default: https://vulnradar.dev/api/v3
+                         Default: https://vulnradar.dev/api/v4
   --allow-insecure       Allow a plain http:// --api-base to a host that is not
                          this machine. The key is sent unencrypted, so without
                          this flag the CLI refuses. localhost is always fine.
@@ -104,7 +104,8 @@ vulnradar scan <url> [options]
   -h, --help             Show help.
 ```
 
-Every request carries `User-Agent: vulnradar-cli/<version>`.
+Every API request carries `User-Agent: vulnradar-cli/<version>` and
+`X-VulnRadar-Client: cli/<version>`.
 
 The API key is left out of errors and of what the server says back. An error
 about a mistyped argument does not repeat a long word, in case it is a key, and
@@ -136,13 +137,20 @@ It never runs with `--json`, when stderr is not a terminal, or under CI (`CI`,
 
 ### Rate limits
 
+The CLI speaks API v4, which vulnradar.dev serves from 4.0. For an older
+self-hosted deployment pass `--api-base` ending in `/api/v3`; this release still
+reads v3 replies. If a reply says its API version is deprecated, one notice goes
+to stderr with the date it stops working, when the reply gives one. A refused
+request's id is printed as `(request <id>)`; quote it when asking for support.
+
 A 429 when starting a scan is one of three things:
 
-- **Another scan is already running** on the account (`statusCode` of
+- **Another scan is already running** on the account (the code
   `CONCURRENT_SCAN_LIMIT`). The CLI waits for the slot: the server's
   `Retry-After` if it sends one, otherwise 5, 10, then 20 seconds, for at most
   120 seconds in total. That wait is not taken out of `--timeout`.
-- **Your daily scan quota is spent.** The wait is hours, so the CLI does not
+- **Your daily scan quota or your key's request budget is spent**
+  (`DAILY_LIMIT`, `API_QUOTA_EXCEEDED`). The wait is hours, so the CLI does not
   retry it. It says so and exits `2`.
 - **Any other rate limit** is retried after its `Retry-After`, up to three
   times, if that fits in what is left of `--timeout`.
@@ -271,7 +279,7 @@ prints this instead, and exits `2` (`130` or `143` when interrupted):
 {
   "ok": false,
   "error": "Scan failed: Could not reach the target. [target_unreachable]",
-  "scanId": 4821,
+  "scanId": "0123456789abcdef0123456789abcdef",
   "failureKind": "target_unreachable"
 }
 ```
@@ -279,9 +287,10 @@ prints this instead, and exits `2` (`130` or `143` when interrupted):
 Only `ok` and `error` are always there. `scanId` is present once a scan has
 started. `failureKind` says why a scan that started then failed, and the
 message ends with it in brackets. When a request is refused instead, `status`
-is its HTTP status and `statusCode` the API's own code from the body (for
-example `CONCURRENT_SCAN_LIMIT`). `failureKind` and `statusCode` are present
-only when the API sends them.
+is its HTTP status, `statusCode` the API's own code from the body (for
+example `CONCURRENT_SCAN_LIMIT`) and `requestId` the request's id.
+`failureKind`, `statusCode` and `requestId` are present only when the API sends
+them.
 
 ## What the CLI sends
 
@@ -293,7 +302,8 @@ point it at this machine or pass `--allow-insecure`:
 - the options you set: `--scanners`, `--public` or `--private` and `--team-id`
   in the request body; `--crawl` as a different address; and the report format,
   `--apply-triage` and `--include-suppressed` in the report request
-- a `User-Agent` naming the CLI and its version, and a JSON content type
+- a `User-Agent` and an `X-VulnRadar-Client` header naming the CLI and its
+  version, and a JSON content type
 
 It then asks for the scan's status and downloads the report if you ask for one.
 It asks the server to cancel the scan if the run is interrupted (`SIGINT` or

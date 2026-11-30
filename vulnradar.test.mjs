@@ -40,6 +40,8 @@ import {
   defuseReport,
   safeJson,
   proxiedLoopback,
+  missingV4Hint,
+  requestIdOf,
   typedWord,
   redactEchoes,
   BLOCKING_INCOMPLETE,
@@ -353,13 +355,13 @@ test("cli: a non-200 from the create call is reported with its status and body",
   assert.match(stderr, /Invalid API key/);
 });
 
-test("cli: a create response with no scanId is an error, not a hang", async () => {
+test("cli: a create response with no scan id is an error, not a hang", async () => {
   const { code, stderr } = await runCli(
     ["scan", "https://target.example", "--api-key", "k"],
     { routes: { "/scan": { body: { status: "queued" } } } },
   );
   assert.equal(code, EXIT.ERROR);
-  assert.match(stderr, /No scanId/);
+  assert.match(stderr, /No scan id in the response/);
 });
 
 test("cli: a failed scan reports the server's reason", async () => {
@@ -1811,7 +1813,7 @@ test("cli: a spent daily quota is reported and not retried", async () => {
   assert.equal(code, EXIT.ERROR);
   assert.equal(requests.length, 1, "no second attempt");
   assert.match(stderr, /Failed to start scan \(HTTP 429\)/);
-  assert.match(stderr, /daily scan quota is spent/);
+  assert.match(stderr, /daily scan quota or your key's request budget is spent/);
 });
 
 test("cli: a 429 with no Retry-After and no busy-slot code is not retried", async () => {
@@ -3634,4 +3636,209 @@ test("cli: a JSON report printed to a log prints no runner marker", async () => 
   });
   assertInert(run.stdout);
   assert.deepEqual(JSON.parse(run.stdout), { evidence: MARKED });
+});
+
+// ── API v4 ──────────────────────────────────────────────────────────────
+// The CLI speaks /api/v4 and still reads the v3 names, which the tests above
+// keep covering, for a deployment that has not moved yet.
+
+const V4_ID = "0123456789abcdef".repeat(2);
+const REQUEST_ID = "req-7f3a9c";
+
+/** v4 answers a create with 202 and `id`. */
+const v4Routes = (status, extra = {}) => ({
+  "/scan/status/": { body: { id: V4_ID, ...status } },
+  "/scan": { status: 202, body: { id: V4_ID, status: "pending" } },
+  ...extra,
+});
+
+const v4Done = { status: "completed", result: { summary: CLEAN } };
+
+/** A v4 error reply. */
+const v4Error = (status, code, headers = {}) => ({
+  status,
+  headers: { "x-request-id": REQUEST_ID, ...headers },
+  body: { error: `refused: ${code}`, code, requestId: REQUEST_ID },
+});
+
+// The key's request budget, which v4 describes on every reply.
+const BUDGET = { "X-RateLimit-Policy": "daily" };
+
+test("parseArgs: the default API is v4", () => {
+  assert.equal(DEFAULTS.apiBase, "https://vulnradar.dev/api/v4");
+});
+
+test("cli: a v4 scan is started, followed by its id and judged", async () => {
+  const run = await runCli(SCAN_ARGS, { routes: v4Routes(v4Done) });
+  assert.equal(run.code, EXIT.OK);
+  assert.match(run.stdout, new RegExp(`Started scan ${V4_ID} for`));
+  assert.ok(run.requests[1].url.startsWith(`/scan/status/${V4_ID}`));
+  const version = JSON.parse(
+    readFileSync(path.join(path.dirname(CLI), "package.json"), "utf8"),
+  ).version;
+  for (const request of run.requests) {
+    assert.equal(request.headers["x-vulnradar-client"], `cli/${version}`);
+  }
+});
+
+test("cli: a v4 failed scan says why from errorMessage", async () => {
+  const run = await runCli(SCAN_ARGS, {
+    routes: v4Routes({
+      status: "failed",
+      errorMessage: "Could not reach the target.",
+      failureKind: "target_unreachable",
+    }),
+  });
+  assert.equal(run.code, EXIT.ERROR);
+  assert.match(
+    run.stderr,
+    /Scan failed: Could not reach the target\. \[target_unreachable\]/,
+  );
+});
+
+test("classifyRateLimit: v4 names the budget that ran out in code", () => {
+  const headers = new Headers(BUDGET);
+  const kind = (code) => classifyRateLimit(headers, { code });
+  assert.equal(kind("CONCURRENT_SCAN_LIMIT"), "concurrent");
+  assert.equal(kind("DAILY_LIMIT"), "daily");
+  assert.equal(kind("API_QUOTA_EXCEEDED"), "daily");
+  // Short limits, whatever the budget headers beside them say.
+  for (const code of [
+    "RATE_LIMITED",
+    "TARGET_RATE_LIMIT",
+    "BULK_RATE_LIMIT",
+  ]) {
+    assert.equal(kind(code), "other", code);
+  }
+  assert.equal(
+    classifyRateLimit(headers, { statusCode: "TARGET_RATE_LIMIT" }),
+    "other",
+  );
+});
+
+for (const [name, code] of [
+  ["a busy scan slot", "CONCURRENT_SCAN_LIMIT"],
+  ["a short target limit", "TARGET_RATE_LIMIT"],
+]) {
+  test(`cli: v4 ${name} is waited out`, async () => {
+    const run = await runCli(SCAN_ARGS, {
+      routes: v4Routes(v4Done, {
+        "/scan": [
+          v4Error(429, code, { ...BUDGET, "Retry-After": "1" }),
+          { status: 202, body: { id: V4_ID, status: "pending" } },
+        ],
+      }),
+    });
+    assert.equal(run.code, EXIT.OK, run.stderr);
+    assert.equal(run.requests.filter((r) => r.method === "POST").length, 2);
+  });
+}
+
+for (const code of ["DAILY_LIMIT", "API_QUOTA_EXCEEDED"]) {
+  test(`cli: v4 ${code} is not retried and names the request`, async () => {
+    const run = await runCli([...SCAN_ARGS, "--json"], {
+      routes: { "/scan": v4Error(429, code, { "Retry-After": "1" }) },
+    });
+    assert.equal(run.code, EXIT.ERROR);
+    assert.equal(run.requests.length, 1);
+    assert.ok(run.stderr.includes(`(request ${REQUEST_ID})`), run.stderr);
+    const failure = JSON.parse(run.stdout);
+    assert.equal(failure.statusCode, code);
+    assert.equal(failure.requestId, REQUEST_ID);
+  });
+}
+
+test("cli: a request id that is not one is not printed", async () => {
+  const run = await runCli([...SCAN_ARGS, "--json"], {
+    routes: {
+      "/scan": {
+        status: 403,
+        headers: { "x-request-id": "x ##[error]forged" },
+        body: { error: "no", requestId: "<script>" },
+      },
+    },
+  });
+  assert.equal(JSON.parse(run.stdout).requestId, undefined);
+  // The body's snippet may show the text; it is never offered as the id.
+  assert.doesNotMatch(run.stderr, /\(request|forged/);
+  assert.equal(requestIdOf(new Headers({ "x-request-id": "a b" })), undefined);
+  assert.equal(requestIdOf(new Headers({ "x-request-id": "a-1" })), "a-1");
+});
+
+test("cli: v4 SCAN_NOT_FOUND while polling stops at once", async () => {
+  const run = await runCli(SCAN_ARGS, {
+    routes: v4Routes(v4Done, {
+      "/scan/status/": v4Error(404, "SCAN_NOT_FOUND"),
+    }),
+  });
+  assert.equal(run.code, EXIT.ERROR);
+  assert.match(run.stderr, /not found \(deleted while polling\?\)/);
+  assert.equal(run.requests.length, 2);
+});
+
+test("cli: a deprecated API is named once, with its last day", async () => {
+  const old = {
+    Deprecation: "@1796083200",
+    Sunset: "Tue, 01 Jun 2027 00:00:00 GMT",
+  };
+  const run = await runCli([...SCAN_ARGS, "--report", "md"], {
+    routes: {
+      "/scan/status/": { headers: old, body: completedWith({}) },
+      "/scan": { headers: old, body: { scanId: "s1" } },
+      "/history/": { headers: old, body: "# Report" },
+    },
+  });
+  assert.equal(run.code, EXIT.OK);
+  assert.equal(run.stderr.match(/deprecated/g)?.length, 1);
+  assert.match(run.stderr, /stops working on 2027-06-01/);
+  assert.doesNotMatch(run.stdout, /deprecated/);
+});
+
+test("cli: an unreadable Sunset is not repeated", async () => {
+  const run = await runCli(SCAN_ARGS, {
+    routes: {
+      "/scan/status/": { body: completedWith({}) },
+      "/scan": {
+        headers: { Sunset: "##[error]soon" },
+        body: { scanId: "s1" },
+      },
+    },
+  });
+  assert.match(run.stderr, /deprecated/);
+  assert.doesNotMatch(run.stderr, /soon|stops working on/);
+});
+
+test("missingV4Hint: only a 404 from a v4 base", () => {
+  assert.match(
+    missingV4Hint(404, "https://old.example/api/v4"),
+    /\/api\/v3/,
+  );
+  assert.equal(missingV4Hint(404, "https://old.example/api/v3"), "");
+  assert.equal(missingV4Hint(500, "https://old.example/api/v4"), "");
+});
+
+test("classifyRateLimit: an unknown code is a short limit", () => {
+  assert.equal(
+    classifyRateLimit(new Headers(BUDGET), { code: "SOMETHING_NEW" }),
+    "other",
+  );
+});
+
+test("cli: a spent request budget is not called a scan quota alone", async () => {
+  const run = await runCli(SCAN_ARGS, {
+    routes: { "/scan": v4Error(429, "API_QUOTA_EXCEEDED") },
+  });
+  assert.match(run.stderr, /your key's request budget is spent/);
+});
+
+test("cli: a refused poll names the request from its body", async () => {
+  const run = await runCli([...SCAN_ARGS, "--json"], {
+    routes: v4Routes(v4Done, {
+      "/scan/status/": {
+        status: 403,
+        body: { error: "no", code: "FORBIDDEN", requestId: REQUEST_ID },
+      },
+    }),
+  });
+  assert.equal(JSON.parse(run.stdout).requestId, REQUEST_ID);
 });
