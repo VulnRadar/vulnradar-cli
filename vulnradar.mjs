@@ -209,13 +209,13 @@ function noteDeprecation(res) {
  * no URL and nothing to suggest the server had returned HTML. That is the
  * most likely real-world failure of all, so it gets a real message.
  */
-async function readJson(res, target) {
+async function readJson(res, target, hint = "") {
   const text = await res.text();
   try {
     return JSON.parse(text);
   } catch {
     fail(
-      `${target} returned HTTP ${res.status} with a body that is not JSON: ${snippetOf(text) || "(empty)"}`,
+      `${target} returned HTTP ${res.status} with a body that is not JSON: ${snippetOf(text) || "(empty)"}${hint}`,
       { status: res.status },
     );
   }
@@ -476,9 +476,14 @@ async function main() {
     }
     await sleep(plan.wait * 1000);
   }
+  const v4Hint = missingV4Hint(
+    createRes.status,
+    opts.apiBase,
+    createRes.redirected ? createRes.url : "",
+  );
   if (!createRes.ok) {
     fail(
-      `Failed to start scan (HTTP ${createRes.status}): ${createError.snippet}${createNote}${missingV4Hint(createRes.status, opts.apiBase)}${ofRequest(createError.requestId)}`,
+      `Failed to start scan (HTTP ${createRes.status}): ${createError.snippet}${createNote}${v4Hint}${ofRequest(createError.requestId)}`,
       {
         status: createRes.status,
         ...(createError.code ? { statusCode: createError.code } : {}),
@@ -488,7 +493,7 @@ async function main() {
       },
     );
   }
-  const created = await readJson(createRes, endpoint);
+  const created = await readJson(createRes, endpoint, v4Hint);
   const scanId = scanIdOf(created);
   if (!scanId) fail("No scan id in the response.");
   if (!isScanIdSegment(scanId)) {
