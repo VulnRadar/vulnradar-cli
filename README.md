@@ -209,7 +209,9 @@ With no `--out` the report is the only thing on stdout: the progress lines go
 to stderr, so `vulnradar scan $URL --report sarif > results.sarif` is a valid
 file. `--out` creates the folder it points into before the scan starts. The
 report is written to the path you give and nowhere else: a file name suggested
-by the server's reply is ignored.
+by the server's reply is ignored. A symbolic link at that path is refused, so a
+cloned repository cannot make the CLI overwrite a file outside it. A link in a
+folder on the way is followed, because a path you give may go through one.
 
 ### What the gate counts
 

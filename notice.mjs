@@ -5,9 +5,10 @@
 // Kept apart from vulnradar.mjs, which reads no file at all, so what this file
 // reads can never reach a request.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { writeFileNoFollow } from "./write.mjs";
 
 const REGISTRY = "https://registry.npmjs.org/vulnradar/latest";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -121,7 +122,7 @@ async function check({
     try {
       mkdirSync(path.dirname(file), { recursive: true });
       // A failed check is recorded too, so being offline costs one wait a day.
-      writeFileSync(file, JSON.stringify({ checkedAt: now, latest }));
+      writeFileNoFollow(file, JSON.stringify({ checkedAt: now, latest }));
     } catch {
       // Nowhere to remember it: the next run asks again.
     }

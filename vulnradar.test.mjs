@@ -11,11 +11,13 @@ import {
   closeSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { QUIET } from "./notice.mjs";
+import { writeFileNoFollow } from "./write.mjs";
 import {
   parseArgs,
   evaluateGate,
@@ -3884,4 +3886,52 @@ test("cli: a redirect that stays on a v4 path has no v3 hint", async () => {
   });
   assert.match(run.stderr, /HTTP 401/);
   assert.doesNotMatch(run.stderr, /--api-base ending in/);
+});
+
+// A committed symlink must not make the CLI overwrite a file elsewhere. Some
+// Windows accounts may not create one: skip there.
+function linkOrSkip(t, target, link) {
+  try {
+    symlinkSync(target, link);
+    return true;
+  } catch (err) {
+    if (err.code !== "EPERM") throw err;
+    t.skip("this account may not create symbolic links");
+    return false;
+  }
+}
+
+test("cli: --out at a symbolic link is refused before a scan is started", async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "vulnradar-cli-link-"));
+  try {
+    const victim = path.join(dir, "victim.txt");
+    const out = path.join(dir, "results.md");
+    writeFileSync(victim, "ORIGINAL");
+    if (!linkOrSkip(t, victim, out)) return;
+    const run = await runCli([...SCAN_ARGS, "--report", "md", "--out", out], {
+      routes: v4Routes(v4Done),
+    });
+    assert.equal(run.code, EXIT.ERROR);
+    assert.match(run.stderr, /symbolic link/);
+    assert.equal(run.requests.length, 0);
+    assert.equal(readFileSync(victim, "utf8"), "ORIGINAL");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("writeFileNoFollow: writes a new file, replaces a plain one, refuses a link", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "vulnradar-write-"));
+  try {
+    const file = path.join(dir, "a.txt");
+    writeFileNoFollow(file, "one");
+    writeFileNoFollow(file, Buffer.from("two"));
+    assert.equal(readFileSync(file, "utf8"), "two");
+    const link = path.join(dir, "link.txt");
+    if (!linkOrSkip(t, file, link)) return;
+    assert.throws(() => writeFileNoFollow(link, "three"), /symbolic link/);
+    assert.equal(readFileSync(file, "utf8"), "two");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

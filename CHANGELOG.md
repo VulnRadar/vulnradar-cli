@@ -18,6 +18,12 @@ is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
 - One notice on stderr when the server says the API version is deprecated.
 - An `X-VulnRadar-Client` header naming the CLI and its version.
 
+### Security
+
+- `--out` refuses a symbolic link at the path instead of overwriting the file it
+  points to, and does so before the scan starts. The update check's cache file
+  gets the same protection.
+
 ## 0.3.0 - 2026-11-29
 
 The first release from this repository, and the first on npm since 0.1.1. This

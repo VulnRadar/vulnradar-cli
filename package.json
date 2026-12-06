@@ -19,6 +19,7 @@
     "vulnradar.mjs",
     "lib.mjs",
     "notice.mjs",
+    "write.mjs",
     "README.md",
     "LICENSE"
   ],

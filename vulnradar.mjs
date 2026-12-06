@@ -7,10 +7,11 @@
 // Node 18, which went end of life in April 2025 and is exercised by nothing
 // here.
 
-import { fstatSync, mkdirSync, writeFileSync } from "node:fs";
+import { fstatSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import pkg from "./package.json" with { type: "json" };
 import { updateNotice } from "./notice.mjs";
+import { refuseSymlink, writeFileNoFollow } from "./write.mjs";
 import {
   parseArgs,
   evaluateGate,
@@ -390,6 +391,11 @@ async function main() {
         `Could not create the folder for ${opts.out}: ${err?.message || err}`,
       );
     }
+    try {
+      refuseSymlink(opts.out);
+    } catch (err) {
+      fail(err.message);
+    }
   }
 
   const headers = {
@@ -726,7 +732,7 @@ async function main() {
     if (bytes) {
       if (opts.out) {
         try {
-          writeFileSync(opts.out, bytes);
+          writeFileNoFollow(opts.out, bytes);
           say(`Wrote the ${opts.report} report to ${opts.out}.`);
         } catch (err) {
           reportError(`Could not write ${opts.out}: ${err?.message || err}`);
