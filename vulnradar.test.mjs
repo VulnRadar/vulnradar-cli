@@ -65,7 +65,7 @@ const CLI = path.join(
  * loop, the JSON versus human output -- only exists in vulnradar.mjs and was
  * covered by nothing. Spawning is the only way to observe process.exit.
  */
-function runCli(args, { routes = {}, env = {} } = {}) {
+function runCli(args, { routes = {}, env = {}, basePath = "" } = {}) {
   return new Promise((resolve, reject) => {
     // Every request the CLI made, so a test can assert what was sent and not
     // only how the CLI reacted to the reply.
@@ -110,7 +110,7 @@ function runCli(args, { routes = {}, env = {} } = {}) {
       delete childEnv.VULNRADAR_API_BASE;
       execFile(
         process.execPath,
-        [CLI, ...args, "--api-base", `http://127.0.0.1:${port}`],
+        [CLI, ...args, "--api-base", `http://127.0.0.1:${port}${basePath}`],
         { env: { ...childEnv, ...env } },
         (err, stdout, stderr) => {
           server.close();
@@ -3841,4 +3841,32 @@ test("cli: a refused poll names the request from its body", async () => {
     }),
   });
   assert.equal(JSON.parse(run.stdout).requestId, REQUEST_ID);
+});
+
+// A server without a route answers it with a 404, or like vulnradar.dev 3.x
+// with a redirect to its sign-in page.
+for (const [name, signIn] of [
+  ["a page", { headers: { "Content-Type": "text/html" }, body: "<!DOCTYPE html>" }],
+  ["a refusal", { status: 405, body: "" }],
+]) {
+  test(`cli: a v4 scan redirected to ${name} suggests /api/v3`, async () => {
+    const run = await runCli(SCAN_ARGS, {
+      basePath: "/api/v4",
+      routes: {
+        "/api/v4/scan": { status: 307, headers: { location: "/login" } },
+        "/login": signIn,
+      },
+    });
+    assert.equal(run.code, EXIT.ERROR);
+    assert.match(run.stderr, /--api-base ending in \/api\/v3/);
+  });
+}
+
+test("cli: a v4 reply that is not JSON, with no redirect, has no v3 hint", async () => {
+  const run = await runCli(SCAN_ARGS, {
+    basePath: "/api/v4",
+    routes: { "/api/v4/scan": { body: "<html>captive portal</html>" } },
+  });
+  assert.match(run.stderr, /not JSON/);
+  assert.doesNotMatch(run.stderr, /\/api\/v3/);
 });

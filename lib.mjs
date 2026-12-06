@@ -112,9 +112,12 @@ export function requestIdOf(headers, body) {
   return typeof id === "string" && /^[\w.-]{1,64}$/.test(id) ? id : undefined;
 }
 
-/** What to add to a refused start that may be a server without API v4. */
-export function missingV4Hint(status, apiBase) {
-  return status === 404 && /\/api\/v4\/?$/.test(apiBase)
+/**
+ * What to add to a failed start that may be a server without API v4. Such a
+ * server answers 404, or redirects, as vulnradar.dev 3.x does to its sign-in.
+ */
+export function missingV4Hint(status, apiBase, redirected = false) {
+  return (status === 404 || redirected) && /\/api\/v4\/?$/.test(apiBase)
     ? " This server may not serve API v4: for an older deployment pass --api-base ending in /api/v3."
     : "";
 }
