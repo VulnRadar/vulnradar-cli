@@ -108,6 +108,32 @@ let resultPrinted = false;
 /** The scan this run started, once there is one, for the failure document. */
 let activeScanId = null;
 
+/**
+ * The most of a reply the CLI reads: a start or an error is small, a status
+ * carries a whole result and a report may be a document. fetch unpacks gzip
+ * without a limit, so a few KB on the wire can be hundreds of MB in memory.
+ */
+const SMALL_BODY_BYTES = 1024 * 1024;
+const BIG_BODY_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Read a reply body, stopping past `limit` bytes. Leaving the loop cancels the
+ * stream, so a server that keeps sending is cut off, not waited for.
+ */
+async function readBody(res, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of res.body ?? []) {
+    size += chunk.length;
+    if (size > limit) return { bytes: Buffer.concat(chunks), tooBig: true };
+    chunks.push(chunk);
+  }
+  return { bytes: Buffer.concat(chunks), tooBig: false };
+}
+
+/** A body's text, without a leading byte order mark, as res.text() gives it. */
+const textOf = (bytes) => new TextDecoder().decode(bytes);
+
 /** How long any single request may take, independent of the overall budget. */
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -156,9 +182,14 @@ function describeFetchError(err) {
  * line in the Action and the GitLab template.
  */
 function snippetOf(text) {
-  // Redacted before the cut, which could otherwise end inside a password and
-  // leave nothing that marks it as one.
-  const flat = logSafe(hide(text.replace(/\s+/g, " ").trim()));
+  // Redacted before the cut to 200, which could otherwise end inside a
+  // password and leave nothing that marks it as one. Cut to a few KB first, or
+  // a huge body costs seconds of redaction for 200 characters. After the
+  // whitespace collapses: a cut in the raw text could land inside a password
+  // that the collapse then moves into the 200 shown.
+  const flat = logSafe(
+    hide(text.replace(/\s+/g, " ").trim().slice(0, 4096)),
+  );
   return flat.length > 200 ? `${flat.slice(0, 200)}...` : flat;
 }
 
@@ -169,7 +200,7 @@ function snippetOf(text) {
 async function readErrorBody(res) {
   let text;
   try {
-    text = await res.text();
+    text = textOf((await readBody(res, SMALL_BODY_BYTES)).bytes);
   } catch {
     return { snippet: "(no body)", json: null };
   }
@@ -213,7 +244,13 @@ function noteDeprecation(res) {
  * most likely real-world failure of all, so it gets a real message.
  */
 async function readJson(res, target, hint = "") {
-  const text = await res.text();
+  const { bytes, tooBig } = await readBody(res, SMALL_BODY_BYTES);
+  if (tooBig) {
+    fail(`${target} returned a reply larger than 1 MB, which the CLI does not read.`, {
+      status: res.status,
+    });
+  }
+  const text = textOf(bytes);
   try {
     return JSON.parse(text);
   } catch {
@@ -543,7 +580,17 @@ async function main() {
           })
         : await fetchBounded(statusUrl, { headers });
       noteDeprecation(statusRes);
-      const text = await statusRes.text();
+      const { bytes: raw, tooBig } = await readBody(
+        statusRes,
+        statusRes.ok ? BIG_BODY_BYTES : SMALL_BODY_BYTES,
+      );
+      if (tooBig && statusRes.ok) {
+        fail(
+          `The status of scan ${scanId} is a reply larger than 64 MB, which the CLI does not read.`,
+          { status: statusRes.status },
+        );
+      }
+      const text = textOf(raw);
       if (!statusRes.ok) {
         // 401 and 403 will not fix themselves: the key is wrong or the scan
         // is not this caller's. Anything else is worth another try.
@@ -724,7 +771,14 @@ async function main() {
           `Could not download the ${opts.report} report (HTTP ${res.status}): ${snippet}${ofRequest(requestId)}`,
         );
       } else {
-        bytes = Buffer.from(await res.arrayBuffer());
+        const download = await readBody(res, BIG_BODY_BYTES);
+        if (download.tooBig) {
+          reportError(
+            `The ${opts.report} report is larger than 64 MB, which the CLI does not download.`,
+          );
+        } else {
+          bytes = download.bytes;
+        }
       }
     } catch (err) {
       reportError(
