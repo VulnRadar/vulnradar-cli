@@ -3824,6 +3824,8 @@ test("missingV4Hint: only a 404 from a v4 base", () => {
   );
   assert.equal(missingV4Hint(404, "https://old.example/api/v3"), "");
   assert.equal(missingV4Hint(500, "https://old.example/api/v4"), "");
+  // A redirect that was not followed, as for a .localhost base.
+  assert.match(missingV4Hint(307, "http://api.localhost/api/v4"), /\/api\/v3/);
 });
 
 test("classifyRateLimit: an unknown code is a short limit", () => {
@@ -4255,6 +4257,21 @@ test("apiFetch: failures look like fetch's, so the CLI describes them the same",
         apiFetch(`http://api.localhost:${port}/`, { signal: AbortSignal.timeout(150) }),
         (err) => err.name === "TimeoutError",
       );
+    },
+  );
+});
+
+test("apiFetch: a timeout while the body is being read is still a TimeoutError", async () => {
+  await withLoopbackServer(
+    (_req, res) => {
+      res.writeHead(200);
+      res.write("partial");
+    },
+    async (port) => {
+      const res = await apiFetch(`http://api.localhost:${port}/`, {
+        signal: AbortSignal.timeout(300),
+      });
+      await assert.rejects(res.text(), (err) => err.name === "TimeoutError");
     },
   );
 });

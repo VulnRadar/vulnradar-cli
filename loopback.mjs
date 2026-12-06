@@ -20,7 +20,8 @@ const loopbackOnly = (_name, options, callback) =>
 /**
  * fetch, except that an http:// URL under .localhost never reaches DNS.
  * The reply is a Response and a failure looks like fetch's, so callers cannot
- * tell the difference. A redirect is returned, not followed.
+ * tell the difference. A redirect is returned, not followed, and no
+ * Accept-Encoding is asked for, so a body is read as the server sent it.
  */
 export function apiFetch(url, init = {}) {
   const target = new URL(url);
@@ -28,15 +29,16 @@ export function apiFetch(url, init = {}) {
     return fetch(url, init);
   }
   return new Promise((resolve, reject) => {
+    let replyStream = null;
     const request = http.request(
       target,
       {
         method: init.method ?? "GET",
         headers: init.headers,
-        signal: init.signal,
         lookup: loopbackOnly,
       },
       (reply) => {
+        replyStream = reply;
         const headers = new Headers();
         for (let i = 0; i < reply.rawHeaders.length; i += 2) {
           headers.append(reply.rawHeaders[i], reply.rawHeaders[i + 1]);
@@ -60,6 +62,15 @@ export function apiFetch(url, init = {}) {
           : new TypeError("fetch failed", { cause: err }),
       ),
     );
+    // The signal's reason is what fetch rejects with, before the reply and
+    // while its body is read, so a timeout is a TimeoutError in both.
+    const stop = () => {
+      const reason = init.signal.reason;
+      if (replyStream) replyStream.destroy(reason);
+      request.destroy(reason);
+    };
+    if (init.signal?.aborted) stop();
+    else init.signal?.addEventListener("abort", stop, { once: true });
     request.end(init.body);
   });
 }
