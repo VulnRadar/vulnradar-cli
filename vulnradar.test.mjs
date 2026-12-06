@@ -30,6 +30,7 @@ import {
   describeNotChecked,
   describeProgress,
   logSafe,
+  oneLine,
   classifyRateLimit,
   createRetryPlan,
   cancelScan,
@@ -3997,4 +3998,35 @@ test("cli: an --api-base with a line break writes no runner command", async () =
   assert.match(stderr, /Could not reach/);
   assertInert(stderr);
   assertInert(stdout);
+});
+
+test("oneLine: control characters are removed, other text is kept", () => {
+  assert.equal(
+    oneLine("a\n::warning::b\r\n\u001b[31mc"),
+    "a::warning::b[31mc",
+  );
+  assert.equal(oneLine("100% of /a%20b"), "100% of /a%20b");
+});
+
+// A file name may hold a line break on Linux and macOS, not on Windows.
+test("cli: a link refused at a path with a line break writes no runner command", async (t) => {
+  if (process.platform === "win32") {
+    return t.skip("no line breaks in file names here");
+  }
+  const dir = mkdtempSync(path.join(tmpdir(), "vulnradar-cli-link-"));
+  try {
+    const victim = path.join(dir, "victim.txt");
+    const out = path.join(dir, "no\n::warning::hi");
+    writeFileSync(victim, "ORIGINAL");
+    symlinkSync(victim, out);
+    const run = await runCli([...SCAN_ARGS, "--report", "md", "--out", out], {
+      routes: v4Routes(v4Done),
+    });
+    assert.equal(run.code, EXIT.ERROR);
+    assert.match(run.stderr, /symbolic link/);
+    assertInert(run.stderr);
+    assert.equal(readFileSync(victim, "utf8"), "ORIGINAL");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

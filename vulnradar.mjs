@@ -21,6 +21,7 @@ import {
   describeNotChecked,
   describeProgress,
   logSafe,
+  oneLine,
   displayUrl,
   redactUrls,
   redactArguments,
@@ -89,7 +90,8 @@ const say = (msg) =>
  */
 let target = "";
 let apiKey = "";
-const hide = (text) => redactKeys(redactUrls(text, target), apiKey);
+const hide = (text) =>
+  oneLine(redactKeys(redactUrls(text, target), apiKey));
 
 /** Whether stdout was redirected to a file. */
 function stdoutIsFile() {
@@ -216,7 +218,7 @@ async function readJson(res, target, hint = "") {
     return JSON.parse(text);
   } catch {
     fail(
-      `${logSafe(target)} returned HTTP ${res.status} with a body that is not JSON: ${snippetOf(text) || "(empty)"}${hint}`,
+      `${target} returned HTTP ${res.status} with a body that is not JSON: ${snippetOf(text) || "(empty)"}${hint}`,
       { status: res.status },
     );
   }
@@ -388,7 +390,7 @@ async function main() {
       mkdirSync(dirname(opts.out), { recursive: true });
     } catch (err) {
       fail(
-        `Could not create the folder for ${logSafe(opts.out)}: ${logSafe(err?.message || err)}`,
+        `Could not create the folder for ${opts.out}: ${err?.message || err}`,
       );
     }
     try {
@@ -449,7 +451,7 @@ async function main() {
         body: JSON.stringify(buildScanBody(opts)),
       });
     } catch (err) {
-      fail(`Could not reach ${logSafe(endpoint)}: ${describeFetchError(err)}`);
+      fail(`Could not reach ${endpoint}: ${describeFetchError(err)}`);
     }
     noteDeprecation(createRes);
     if (createRes.ok) break;
@@ -733,11 +735,9 @@ async function main() {
       if (opts.out) {
         try {
           writeFileNoFollow(opts.out, bytes);
-          say(`Wrote the ${opts.report} report to ${logSafe(opts.out)}.`);
+          say(`Wrote the ${opts.report} report to ${opts.out}.`);
         } catch (err) {
-          reportError(
-            `Could not write ${logSafe(opts.out)}: ${logSafe(err?.message || err)}`,
-          );
+          reportError(`Could not write ${opts.out}: ${err?.message || err}`);
         }
       } else {
         let text = bytes.toString("utf8");
