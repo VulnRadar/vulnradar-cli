@@ -11,6 +11,10 @@ is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
   serves from 4.0. For an older self-hosted deployment pass `--api-base` ending
   in `/api/v3`; v3 replies are still read in this release.
 - The license is stated precisely, as GPL-3.0-only, with a copyright notice.
+- The help text and the README say that you are responsible for what you scan,
+  and link the scanning responsibility section of the acceptable use policy and
+  the terms on authorized use and indemnification. Those pages go live with
+  VulnRadar 3.9.5: do not release this before then.
 
 ### Added
 
