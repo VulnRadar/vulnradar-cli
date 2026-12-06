@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -256,6 +257,34 @@ test("notice: nothing inside it can fail a run", async () => {
         throw new Error("stderr closed");
       },
     });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("notice: a cache file that is a symbolic link is not written through", async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "vulnradar-notice-link-"));
+  try {
+    const victim = path.join(dir, "victim.txt");
+    const file = path.join(dir, "update.json");
+    writeFileSync(victim, "ORIGINAL");
+    try {
+      symlinkSync(victim, file);
+    } catch (err) {
+      if (err.code !== "EPERM") throw err;
+      t.skip("this account may not create symbolic links");
+      return;
+    }
+    await updateNotice({
+      current: "0.3.0",
+      env: {},
+      isTTY: true,
+      now: NOW,
+      file,
+      write: () => {},
+      fetch: async () => Response.json({ version: "0.4.0" }),
+    });
+    assert.equal(readFileSync(victim, "utf8"), "ORIGINAL");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
