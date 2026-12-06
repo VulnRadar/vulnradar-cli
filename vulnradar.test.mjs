@@ -30,6 +30,7 @@ import {
   describeNotChecked,
   describeProgress,
   logSafe,
+  oneLine,
   classifyRateLimit,
   createRetryPlan,
   cancelScan,
@@ -3931,6 +3932,126 @@ test("writeFileNoFollow: writes a new file, replaces a plain one, refuses a link
     if (!linkOrSkip(t, file, link)) return;
     assert.throws(() => writeFileNoFollow(link, "three"), /symbolic link/);
     assert.equal(readFileSync(file, "utf8"), "two");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ── Text the CLI prints that it did not get from the scan ───────────────────
+
+for (const format of ["json", "sarif"]) {
+  test(`cli: a ${format} report that is not valid JSON is defused on a log`, async () => {
+    const body = '{"a":1,\n::warning::injected\n"b":"\u001b]0;title\u0007"}';
+    const run = await runCli([...SCAN_ARGS, "--report", format], {
+      routes: hostileRoutes(body),
+    });
+    assert.equal(run.code, EXIT.OK);
+    assertInert(run.stdout);
+  });
+}
+
+test("cli: a typed value with a line break writes no runner command", async () => {
+  for (const args of [
+    ["scan", "https://target.example", "--api-key", "k", "--report", "x\n::warning::hi"],
+    ["scan", "https://target.example", "--api-key", "k", "--max-high", "x\n::warning::hi"],
+    ["scan", "https://target.example", "--api-key", "k", "--bogus\n::warning::hi"],
+    ["scan\n::warning::hi", "https://target.example"],
+  ]) {
+    const run = await runCli(args);
+    assert.equal(run.code, EXIT.ERROR, args.join(" "));
+    assertInert(run.stderr);
+    assertInert(run.stdout);
+  }
+});
+
+test("cli: an --out path with a line break writes no runner command", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "vulnradar-cli-out-"));
+  try {
+    const run = await runCli(
+      [...SCAN_ARGS, "--report", "md", "--out", path.join(dir, "no\n::warning::hi")],
+      { routes: hostileRoutes() },
+    );
+    assertInert(run.stderr);
+    assertInert(run.stdout);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("cli: an --api-base with a line break writes no runner command", async () => {
+  const { stderr, stdout } = await new Promise((resolve) => {
+    execFile(
+      process.execPath,
+      [
+        CLI,
+        "scan",
+        "https://target.example",
+        "--api-key",
+        "k",
+        "--api-base",
+        "http://127.0.0.1:1/api/v4\n::warning::hi",
+      ],
+      { env: { ...process.env, VULNRADAR_NO_UPDATE_CHECK: "1" } },
+      (_err, out, err) => resolve({ stdout: out, stderr: err }),
+    );
+  });
+  assert.match(stderr, /Could not reach/);
+  assertInert(stderr);
+  assertInert(stdout);
+});
+
+test("oneLine: control characters are removed, other text is kept", () => {
+  assert.equal(
+    oneLine("a\n::warning::b\r\n\u001b[31mc"),
+    "a::warning::b[31mc",
+  );
+  assert.equal(oneLine("100% of /a%20b"), "100% of /a%20b");
+});
+
+// A file name may hold a line break on Linux and macOS, not on Windows.
+test("cli: a link refused at a path with a line break writes no runner command", async (t) => {
+  if (process.platform === "win32") {
+    return t.skip("no line breaks in file names here");
+  }
+  const dir = mkdtempSync(path.join(tmpdir(), "vulnradar-cli-link-"));
+  try {
+    const victim = path.join(dir, "victim.txt");
+    const out = path.join(dir, "no\n::warning::hi");
+    writeFileSync(victim, "ORIGINAL");
+    symlinkSync(victim, out);
+    const run = await runCli([...SCAN_ARGS, "--report", "md", "--out", out], {
+      routes: v4Routes(v4Done),
+    });
+    assert.equal(run.code, EXIT.ERROR);
+    assert.match(run.stderr, /symbolic link/);
+    assertInert(run.stderr);
+    assert.equal(readFileSync(victim, "utf8"), "ORIGINAL");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("oneLine: runner markers are broken, a percent sign is kept", () => {
+  assert.equal(
+    oneLine("a ##vso[task.complete] 50%"),
+    "a ##\\vso[task.complete] 50%",
+  );
+  assert.equal(oneLine("a\u200b#\u200b#[error]"), "a##\\[error]");
+});
+
+test("cli: an --out path holding a runner marker prints none, from the path or from Node", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "vulnradar-cli-marker-"));
+  try {
+    const file = path.join(dir, "afile");
+    writeFileSync(file, "x");
+    const out = path.join(file, "##vso[task.complete result=Failed]", "r.md");
+    const run = await runCli([...SCAN_ARGS, "--report", "md", "--out", out], {
+      routes: hostileRoutes(),
+    });
+    assert.equal(run.code, EXIT.ERROR);
+    assert.match(run.stderr, /afile/);
+    assertInert(run.stderr);
+    assertInert(run.stdout);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

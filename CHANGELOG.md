@@ -23,6 +23,12 @@ is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
 - `--out` refuses a symbolic link at the path instead of overwriting the file it
   points to, and does so before the scan starts. The update check's cache file
   gets the same protection.
+- A `--report json` or `sarif` body that is not valid JSON is now defused like a
+  text report when it goes to a log. Before, line breaks, `::` lines and escape
+  sequences in it passed through.
+- Text you typed (an option's value, the command, `--out`, `--api-base`) is
+  printed without line breaks and control characters, so a value built from an
+  untrusted CI variable cannot write a runner command line.
 
 ## 0.3.0 - 2026-11-29
 

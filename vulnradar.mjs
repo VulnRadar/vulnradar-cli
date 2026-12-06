@@ -21,6 +21,7 @@ import {
   describeNotChecked,
   describeProgress,
   logSafe,
+  oneLine,
   displayUrl,
   redactUrls,
   redactArguments,
@@ -89,7 +90,8 @@ const say = (msg) =>
  */
 let target = "";
 let apiKey = "";
-const hide = (text) => redactKeys(redactUrls(text, target), apiKey);
+const hide = (text) =>
+  oneLine(redactKeys(redactUrls(text, target), apiKey));
 
 /** Whether stdout was redirected to a file. */
 function stdoutIsFile() {
@@ -742,7 +744,10 @@ async function main() {
         // A file gets the server's bytes. A terminal or a log gets a report
         // with nothing in it to act on.
         if (!stdoutIsFile()) {
-          const isJson = ["json", "sarif"].includes(opts.report);
+          // safeJson assumes a JSON document, so a body that is not one gets
+          // the text treatment instead.
+          const isJson =
+            ["json", "sarif"].includes(opts.report) && jsonOrNull(text) !== null;
           text = isJson ? safeJson(text) : defuseReport(text);
         }
         await writeStdout(text.endsWith("\n") ? text : `${text}\n`);
