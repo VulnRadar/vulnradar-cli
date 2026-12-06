@@ -1051,7 +1051,7 @@ export function redactArguments(text) {
  */
 export function typedWord(word) {
   return word.length <= 24 || /^https?:\/\//i.test(word)
-    ? word
+    ? logSafe(word)
     : `(${word.length} characters, not shown)`;
 }
 

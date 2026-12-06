@@ -3935,3 +3935,66 @@ test("writeFileNoFollow: writes a new file, replaces a plain one, refuses a link
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ── Text the CLI prints that it did not get from the scan ───────────────────
+
+for (const format of ["json", "sarif"]) {
+  test(`cli: a ${format} report that is not valid JSON is defused on a log`, async () => {
+    const body = '{"a":1,\n::warning::injected\n"b":"\u001b]0;title\u0007"}';
+    const run = await runCli([...SCAN_ARGS, "--report", format], {
+      routes: hostileRoutes(body),
+    });
+    assert.equal(run.code, EXIT.OK);
+    assertInert(run.stdout);
+  });
+}
+
+test("cli: a typed value with a line break writes no runner command", async () => {
+  for (const args of [
+    ["scan", "https://target.example", "--api-key", "k", "--report", "x\n::warning::hi"],
+    ["scan", "https://target.example", "--api-key", "k", "--max-high", "x\n::warning::hi"],
+    ["scan", "https://target.example", "--api-key", "k", "--bogus\n::warning::hi"],
+    ["scan\n::warning::hi", "https://target.example"],
+  ]) {
+    const run = await runCli(args);
+    assert.equal(run.code, EXIT.ERROR, args.join(" "));
+    assertInert(run.stderr);
+    assertInert(run.stdout);
+  }
+});
+
+test("cli: an --out path with a line break writes no runner command", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "vulnradar-cli-out-"));
+  try {
+    const run = await runCli(
+      [...SCAN_ARGS, "--report", "md", "--out", path.join(dir, "no\n::warning::hi")],
+      { routes: hostileRoutes() },
+    );
+    assertInert(run.stderr);
+    assertInert(run.stdout);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("cli: an --api-base with a line break writes no runner command", async () => {
+  const { stderr, stdout } = await new Promise((resolve) => {
+    execFile(
+      process.execPath,
+      [
+        CLI,
+        "scan",
+        "https://target.example",
+        "--api-key",
+        "k",
+        "--api-base",
+        "http://127.0.0.1:1/api/v4\n::warning::hi",
+      ],
+      { env: { ...process.env, VULNRADAR_NO_UPDATE_CHECK: "1" } },
+      (_err, out, err) => resolve({ stdout: out, stderr: err }),
+    );
+  });
+  assert.match(stderr, /Could not reach/);
+  assertInert(stderr);
+  assertInert(stdout);
+});

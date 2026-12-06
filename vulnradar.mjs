@@ -216,7 +216,7 @@ async function readJson(res, target, hint = "") {
     return JSON.parse(text);
   } catch {
     fail(
-      `${target} returned HTTP ${res.status} with a body that is not JSON: ${snippetOf(text) || "(empty)"}${hint}`,
+      `${logSafe(target)} returned HTTP ${res.status} with a body that is not JSON: ${snippetOf(text) || "(empty)"}${hint}`,
       { status: res.status },
     );
   }
@@ -388,7 +388,7 @@ async function main() {
       mkdirSync(dirname(opts.out), { recursive: true });
     } catch (err) {
       fail(
-        `Could not create the folder for ${opts.out}: ${err?.message || err}`,
+        `Could not create the folder for ${logSafe(opts.out)}: ${logSafe(err?.message || err)}`,
       );
     }
     try {
@@ -449,7 +449,7 @@ async function main() {
         body: JSON.stringify(buildScanBody(opts)),
       });
     } catch (err) {
-      fail(`Could not reach ${endpoint}: ${describeFetchError(err)}`);
+      fail(`Could not reach ${logSafe(endpoint)}: ${describeFetchError(err)}`);
     }
     noteDeprecation(createRes);
     if (createRes.ok) break;
@@ -733,16 +733,21 @@ async function main() {
       if (opts.out) {
         try {
           writeFileNoFollow(opts.out, bytes);
-          say(`Wrote the ${opts.report} report to ${opts.out}.`);
+          say(`Wrote the ${opts.report} report to ${logSafe(opts.out)}.`);
         } catch (err) {
-          reportError(`Could not write ${opts.out}: ${err?.message || err}`);
+          reportError(
+            `Could not write ${logSafe(opts.out)}: ${logSafe(err?.message || err)}`,
+          );
         }
       } else {
         let text = bytes.toString("utf8");
         // A file gets the server's bytes. A terminal or a log gets a report
         // with nothing in it to act on.
         if (!stdoutIsFile()) {
-          const isJson = ["json", "sarif"].includes(opts.report);
+          // safeJson assumes a JSON document, so a body that is not one gets
+          // the text treatment instead.
+          const isJson =
+            ["json", "sarif"].includes(opts.report) && jsonOrNull(text) !== null;
           text = isJson ? safeJson(text) : defuseReport(text);
         }
         await writeStdout(text.endsWith("\n") ? text : `${text}\n`);
