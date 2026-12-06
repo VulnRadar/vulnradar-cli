@@ -479,7 +479,7 @@ async function main() {
   const v4Hint = missingV4Hint(
     createRes.status,
     opts.apiBase,
-    createRes.redirected,
+    createRes.redirected ? createRes.url : "",
   );
   if (!createRes.ok) {
     fail(

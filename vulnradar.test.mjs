@@ -3870,3 +3870,18 @@ test("cli: a v4 reply that is not JSON, with no redirect, has no v3 hint", async
   assert.match(run.stderr, /not JSON/);
   assert.doesNotMatch(run.stderr, /\/api\/v3/);
 });
+
+test("cli: a redirect that stays on a v4 path has no v3 hint", async () => {
+  const run = await runCli(SCAN_ARGS, {
+    basePath: "/api/v4",
+    routes: {
+      "/api/v4/scan": {
+        status: 308,
+        headers: { location: "/moved/api/v4/scan" },
+      },
+      "/moved/api/v4/scan": { status: 401, body: { error: "no key" } },
+    },
+  });
+  assert.match(run.stderr, /HTTP 401/);
+  assert.doesNotMatch(run.stderr, /--api-base ending in/);
+});
