@@ -11,6 +11,7 @@ import { fstatSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import pkg from "./package.json" with { type: "json" };
 import { updateNotice } from "./notice.mjs";
+import { apiFetch } from "./loopback.mjs";
 import { refuseSymlink, writeFileNoFollow } from "./write.mjs";
 import {
   parseArgs,
@@ -461,7 +462,7 @@ async function main() {
   const fetchBounded = (target, init) => {
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw new DeadlineError();
-    return fetch(target, {
+    return apiFetch(target, {
       ...init,
       signal: AbortSignal.timeout(Math.min(remaining, REQUEST_TIMEOUT_MS)),
     });
@@ -574,7 +575,7 @@ async function main() {
     let body;
     try {
       const statusRes = pastDeadline
-        ? await fetch(statusUrl, {
+        ? await apiFetch(statusUrl, {
             headers,
             signal: AbortSignal.timeout(FINAL_POLL_TIMEOUT_MS),
           })
@@ -760,7 +761,7 @@ async function main() {
     const target = reportRequestUrl(opts.apiBase, scanId, opts);
     let bytes = null;
     try {
-      const res = await fetch(target, {
+      const res = await apiFetch(target, {
         headers,
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });

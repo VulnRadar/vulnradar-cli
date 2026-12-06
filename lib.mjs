@@ -2,6 +2,8 @@
 // executable so they can be unit-tested with node:test without spawning a
 // process or hitting the network.
 
+import { apiFetch, isLocalhostName } from "./loopback.mjs";
+
 /**
  * Exit codes.
  *
@@ -241,7 +243,7 @@ function isLoopbackHost(hostname) {
   const host = hostname.toLowerCase();
   return (
     host === "localhost" ||
-    host.endsWith(".localhost") ||
+    isLocalhostName(host) ||
     host === "[::1]" ||
     /^127(\.\d{1,3}){3}$/.test(host)
   );
@@ -712,7 +714,7 @@ export async function cancelScan(
 ) {
   try {
     // Encoded for the reason reportRequestUrl gives: this one is a DELETE.
-    const res = await fetch(
+    const res = await apiFetch(
       `${apiBase}/scan/status/${encodeURIComponent(scanId)}`,
       {
         method: "DELETE",
