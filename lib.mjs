@@ -1107,14 +1107,17 @@ const defuseMarkers = (text) =>
   text.replace(INVISIBLE, "").replace(MARKER, "##\\");
 
 /**
- * A message as one line, with the control characters removed, as logSafe does.
- * Every message the CLI prints is one line that starts with words of its own,
+ * A message as one line, with the control characters removed and the runner
+ * markers broken, as logSafe does, but keeping the percent sign: a path or an
+ * address shown to the user may hold one. Every message the CLI prints is one line that starts with words of its own,
  * so with the line breaks gone no text in it, whatever its source (an
  * argument, a path, Node's error text), starts a runner command.
  */
 export function oneLine(text) {
   // oxlint-disable-next-line no-control-regex -- removing them is the point
-  return String(text).replace(/[\x00-\x1f\x7f-\x9f]/g, "");
+  return defuseMarkers(
+    String(text).replace(/[\x00-\x1f\x7f-\x9f]/g, ""),
+  );
 }
 
 /**

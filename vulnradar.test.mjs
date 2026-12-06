@@ -4030,3 +4030,29 @@ test("cli: a link refused at a path with a line break writes no runner command",
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("oneLine: runner markers are broken, a percent sign is kept", () => {
+  assert.equal(
+    oneLine("a ##vso[task.complete] 50%"),
+    "a ##\\vso[task.complete] 50%",
+  );
+  assert.equal(oneLine("a\u200b#\u200b#[error]"), "a##\\[error]");
+});
+
+test("cli: an --out path holding a runner marker prints none, from the path or from Node", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "vulnradar-cli-marker-"));
+  try {
+    const file = path.join(dir, "afile");
+    writeFileSync(file, "x");
+    const out = path.join(file, "##vso[task.complete result=Failed]", "r.md");
+    const run = await runCli([...SCAN_ARGS, "--report", "md", "--out", out], {
+      routes: hostileRoutes(),
+    });
+    assert.equal(run.code, EXIT.ERROR);
+    assert.match(run.stderr, /afile/);
+    assertInert(run.stderr);
+    assertInert(run.stdout);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
