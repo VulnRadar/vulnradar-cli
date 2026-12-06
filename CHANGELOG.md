@@ -29,6 +29,11 @@ is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
 - Text you typed (an option's value, the command, `--out`, `--api-base`) is
   printed without line breaks and control characters, so a value built from an
   untrusted CI variable cannot write a runner command line.
+- A server can no longer make the CLI read without end. A start reply or an
+  error body is read up to 1 MB and a status or report up to 64 MB, counted
+  after gzip is unpacked; past that the run fails with a message that says so
+  (an error body is just cut). Redaction of an error text now works on its
+  first few KB, not the whole body.
 
 ## 0.3.0 - 2026-11-29
 

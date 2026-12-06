@@ -15,6 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { gzipSync } from "node:zlib";
 import path from "node:path";
 import { QUIET } from "./notice.mjs";
 import { writeFileNoFollow } from "./write.mjs";
@@ -4055,4 +4056,100 @@ test("cli: an --out path holding a runner marker prints none, from the path or f
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ── A server cannot make the CLI read without end ───────────────────────────
+
+const MiB = 1024 * 1024;
+
+/** A server that answers the start and the poll, and lets `other` answer the rest. */
+const boundedServer = (other) => (req, res) => {
+  const json = (status, body) => {
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+  if (req.method === "POST") return json(202, { id: V4_ID, status: "pending" });
+  if (req.url.startsWith("/scan/status/")) return json(200, { id: V4_ID, ...v4Done });
+  return other(req, res, json);
+};
+
+/** A body that is small on the wire and `size` bytes once the client inflates it. */
+const bomb = (res, size, byte = 0x20) => {
+  res.writeHead(200, { "Content-Encoding": "gzip" });
+  res.end(gzipSync(Buffer.alloc(size, byte)));
+};
+
+test("cli: a report that inflates past the cap is refused, not written", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "vulnradar-cli-bomb-"));
+  const out = path.join(dir, "report.pdf");
+  try {
+    const run = await runCliWithHandler(
+      [...SCAN_ARGS, "--report", "pdf", "--out", out],
+      boundedServer((_req, res) => bomb(res, 70 * MiB, 0)),
+    );
+    assert.equal(run.code, EXIT.ERROR);
+    assert.match(run.stderr, /larger than 64 MB/);
+    assert.equal(existsSync(out), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("cli: a status reply that inflates past the cap ends the run", async () => {
+  const run = await runCliWithHandler(SCAN_ARGS, (req, res) =>
+    req.method === "POST"
+      ? (res.writeHead(202, { "Content-Type": "application/json" }),
+        res.end(JSON.stringify({ id: V4_ID, status: "pending" })))
+      : bomb(res, 70 * MiB),
+  );
+  assert.equal(run.code, EXIT.ERROR);
+  assert.match(run.stderr, /larger than 64 MB/);
+});
+
+test("cli: a start reply past 1 MB is refused", async () => {
+  const run = await runCliWithHandler(SCAN_ARGS, (_req, res) =>
+    bomb(res, 2 * MiB),
+  );
+  assert.equal(run.code, EXIT.ERROR);
+  assert.match(run.stderr, /larger than 1 MB/);
+});
+
+test("cli: an error body is read only as far as the cap", async () => {
+  const sent = { bytes: 0 };
+  const run = await runCliWithHandler(SCAN_ARGS, (_req, res) => {
+    const chunk = Buffer.alloc(64 * 1024, 0x61);
+    let closed = false;
+    res.on("close", () => (closed = true));
+    res.writeHead(500, { "Content-Type": "text/plain" });
+    const pump = () => {
+      while (!closed && sent.bytes < 200 * MiB) {
+        const room = res.write(chunk);
+        sent.bytes += chunk.length;
+        if (!room) return void res.once("drain", pump);
+      }
+      if (!closed) res.end();
+    };
+    pump();
+  });
+  assert.equal(run.code, EXIT.ERROR);
+  assert.match(run.stderr, /Failed to start scan \(HTTP 500\)/);
+  // The server was told to stop long before it had sent everything.
+  assert.ok(sent.bytes < 100 * MiB, `server sent ${sent.bytes} bytes`);
+});
+
+test("cli: a large but real status result is still read", async () => {
+  const filler = "x".repeat(4 * MiB);
+  const run = await runCliWithHandler(SCAN_ARGS, (req, res) => {
+    res.writeHead(req.method === "POST" ? 202 : 200, {
+      "Content-Type": "application/json",
+    });
+    res.end(
+      JSON.stringify(
+        req.method === "POST"
+          ? { id: V4_ID, status: "pending" }
+          : { id: V4_ID, status: "completed", result: { summary: CLEAN, filler } },
+      ),
+    );
+  });
+  assert.equal(run.code, EXIT.OK, run.stderr);
 });

@@ -213,6 +213,11 @@ by the server's reply is ignored. A symbolic link at that path is refused, so a
 cloned repository cannot make the CLI overwrite a file outside it. A link in a
 folder on the way is followed, because a path you give may go through one.
 
+The CLI reads a reply up to a limit, counted after gzip is unpacked: 1 MB for
+the start of a scan and for an error, 64 MB for a status and for a report. A
+larger one fails the run with a message that says so, so a server cannot make a
+job run out of memory.
+
 ### What the gate counts
 
 The thresholds judge the scan's findings, leaving out the ones you marked a
