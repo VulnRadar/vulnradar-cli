@@ -184,8 +184,12 @@ function describeFetchError(err) {
 function snippetOf(text) {
   // Redacted before the cut to 200, which could otherwise end inside a
   // password and leave nothing that marks it as one. Cut to a few KB first, or
-  // a huge body costs seconds of redaction for 200 characters.
-  const flat = logSafe(hide(text.slice(0, 4096).replace(/\s+/g, " ").trim()));
+  // a huge body costs seconds of redaction for 200 characters. After the
+  // whitespace collapses: a cut in the raw text could land inside a password
+  // that the collapse then moves into the 200 shown.
+  const flat = logSafe(
+    hide(text.replace(/\s+/g, " ").trim().slice(0, 4096)),
+  );
   return flat.length > 200 ? `${flat.slice(0, 200)}...` : flat;
 }
 

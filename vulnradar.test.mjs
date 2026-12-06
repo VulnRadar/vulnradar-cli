@@ -4153,3 +4153,14 @@ test("cli: a large but real status result is still read", async () => {
   });
   assert.equal(run.code, EXIT.OK, run.stderr);
 });
+
+test("cli: the cut of a long error body does not end inside a password", async () => {
+  const password = `secret${"x".repeat(150)}`;
+  const run = await runCliWithHandler(SCAN_ARGS, (_req, res) => {
+    res.writeHead(500, { "Content-Type": "text/plain" });
+    res.end(`${" ".repeat(4000)}see https://bob:${password}@host.example/path`);
+  });
+  assert.equal(run.code, EXIT.ERROR);
+  assert.match(run.stderr, /HTTP 500/);
+  assert.doesNotMatch(run.stderr, /secretx/);
+});
