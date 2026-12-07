@@ -8,7 +8,7 @@ name: Release
 # security: two jobs, so the token that reads Actions and the OIDC token that
 # can publish never share a runner.
 #   - gate: the tag matches package.json and the changelog, names a commit on
-#     main, and CI passed that commit
+#     main, no high or critical advisory is open, and CI passed that commit
 #   - publish: installs nothing but one exact npm, runs none of the package's
 #     code, and publishes the commit the gate checked
 #
@@ -87,6 +87,12 @@ jobs:
             exit 1
           fi
           echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse a high or critical advisory
+        # The tagged commit's package-lock.json, checked at publish time and not
+        # only when CI last ran, so an advisory published since then stops the
+        # release. Fix it, or pin the patched version with `overrides`.
+        run: npm audit --audit-level=high
 
       - name: Require a green CI run for the tagged commit
         env:
