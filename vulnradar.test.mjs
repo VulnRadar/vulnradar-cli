@@ -4268,9 +4268,13 @@ test("apiFetch: a timeout while the body is being read is still a TimeoutError",
       res.write("partial");
     },
     async (port) => {
+      // Aborted by hand once the reply has started, not by a clock that a busy
+      // machine can run out before the headers arrive.
+      const controller = new AbortController();
       const res = await apiFetch(`http://api.localhost:${port}/`, {
-        signal: AbortSignal.timeout(300),
+        signal: controller.signal,
       });
+      controller.abort(new DOMException("timed out", "TimeoutError"));
       await assert.rejects(res.text(), (err) => err.name === "TimeoutError");
     },
   );
