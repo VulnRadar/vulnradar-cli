@@ -177,6 +177,41 @@ test("ci.yml: tests the engines floor on Linux, Windows and macOS", () => {
   assert.ok(matrix.includes("run: npm test"));
 });
 
+test("package-lock.json: exists and describes exactly this package", () => {
+  // Without a lockfile every install resolves afresh, and `npm audit` cannot
+  // check what users get. A release PR that raises the version must raise it
+  // here too (`npm version` does both).
+  const lock = JSON.parse(read("package-lock.json"));
+  assert.ok(lock.lockfileVersion >= 3);
+  assert.equal(lock.name, pkg.name);
+  assert.equal(lock.version, pkg.version);
+  const root = lock.packages[""];
+  assert.equal(root.version, pkg.version);
+  assert.deepEqual(root.engines, pkg.engines);
+  assert.deepEqual(root.bin, pkg.bin);
+  for (const field of ["dependencies", "devDependencies", "optionalDependencies"]) {
+    assert.equal(root[field], undefined, field);
+  }
+  // No dependency, so nothing but the root.
+  assert.deepEqual(Object.keys(lock.packages), [""]);
+});
+
+test("ci.yml: audits for high and critical advisories on every run, daily", () => {
+  const ci = workflow("ci.yml");
+  const audit = job(ci, "audit");
+  assert.ok(audit.includes("npm audit --audit-level=high"));
+  // No `if`: pull requests, pushes, manual runs and the schedule all audit.
+  assert.doesNotMatch(audit, /^ {4}if:/m);
+  assert.match(ci, /^ {4}- cron: "[0-9]+ [0-9]+ \* \* \*"$/m);
+});
+
+test("release.yml: refuses to publish while a high or critical advisory is open", () => {
+  const release = workflow("release.yml");
+  assert.ok(job(release, "gate").includes("npm audit --audit-level=high"));
+  // The publish job only runs once the gate has passed.
+  assert.match(job(release, "publish"), /^ {4}needs: gate$/m);
+});
+
 test("ci.yml: the CLI check fails when any leg does", () => {
   // A skipped required check counts as passing, so the job must always run.
   const cli = job(workflow("ci.yml"), "cli");
