@@ -67,6 +67,14 @@ test("package: every module a published file imports is published", () => {
   }
 });
 
+test("package: every module of the program is in files", () => {
+  // The tarball holds exactly `files` (ci.yml compares them), so a module left
+  // off the list would install a CLI that cannot start.
+  for (const file of ["lib.mjs", "notice.mjs", "write.mjs", "loopback.mjs"]) {
+    assert.ok(pkg.files.includes(file), file);
+  }
+});
+
 test("package: the one bin is vulnradar and it is published", () => {
   assert.equal(pkg.name, "vulnradar");
   assert.deepEqual(Object.keys(pkg.bin), ["vulnradar"]);

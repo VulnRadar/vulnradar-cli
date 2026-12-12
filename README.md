@@ -302,7 +302,11 @@ them.
 ## What the CLI sends
 
 To the API base (`vulnradar.dev` unless you change it), over HTTPS unless you
-point it at this machine or pass `--allow-insecure`:
+point it at this machine or pass `--allow-insecure`. An API base under
+`.localhost` (such as `http://api.localhost:3000`) is this machine by
+definition: the CLI connects it to `127.0.0.1` itself, keeping the name in the
+`Host` header, and never asks DNS, so a spoofed answer cannot send your key
+elsewhere. A server listening only on IPv6 is reached with `http://[::1]`.
 
 - your API key, in the `Authorization` header of every request
 - the URL to scan, exactly as you type it, including anything it carries
