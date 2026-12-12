@@ -150,6 +150,21 @@ test("help and README: authorized use and the legal pages", () => {
   }
 });
 
+test("help and README: the scanning responsibility is stated and linked", () => {
+  const page = "https://vulnradar.dev/legal/acceptable-use#scanning-responsibility";
+  for (const text of [USAGE, read("README.md")]) {
+    assert.match(text, /responsible for\s+what you scan/i);
+    assert.ok(text.includes(page), "the acceptable use anchor");
+  }
+  const readme = read("README.md");
+  for (const anchor of ["authorized-use-only", "indemnification"]) {
+    assert.ok(
+      readme.includes(`https://vulnradar.dev/legal/terms#${anchor}`),
+      anchor,
+    );
+  }
+});
+
 test("README: says what is sent, and that nothing else is", () => {
   const readme = read("README.md");
   assert.match(readme, /no telemetry and no analytics/);
