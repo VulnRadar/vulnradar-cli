@@ -2,6 +2,8 @@
 // executable so they can be unit-tested with node:test without spawning a
 // process or hitting the network.
 
+import { apiFetch, isLocalhostName } from "./loopback.mjs";
+
 /**
  * Exit codes.
  *
@@ -121,7 +123,9 @@ export function requestIdOf(headers, body) {
 export function missingV4Hint(status, apiBase, redirectedTo = "") {
   const away =
     redirectedTo && !new URL(redirectedTo).pathname.includes("/api/v4/");
-  return (status === 404 || away) && /\/api\/v4\/?$/.test(apiBase)
+  // A 3xx here is a redirect nobody followed, as for a .localhost base.
+  const missing = status === 404 || (status >= 300 && status < 400) || away;
+  return missing && /\/api\/v4\/?$/.test(apiBase)
     ? " This server may not serve API v4: for an older deployment pass --api-base ending in /api/v3."
     : "";
 }
@@ -241,7 +245,7 @@ function isLoopbackHost(hostname) {
   const host = hostname.toLowerCase();
   return (
     host === "localhost" ||
-    host.endsWith(".localhost") ||
+    isLocalhostName(host) ||
     host === "[::1]" ||
     /^127(\.\d{1,3}){3}$/.test(host)
   );
@@ -712,7 +716,7 @@ export async function cancelScan(
 ) {
   try {
     // Encoded for the reason reportRequestUrl gives: this one is a DELETE.
-    const res = await fetch(
+    const res = await apiFetch(
       `${apiBase}/scan/status/${encodeURIComponent(scanId)}`,
       {
         method: "DELETE",

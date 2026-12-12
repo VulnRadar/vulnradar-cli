@@ -38,6 +38,10 @@ is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
   after gzip is unpacked; past that the run fails with a message that says so
   (an error body is just cut). Redaction of an error text now works on its
   first few KB, not the whole body.
+- An `--api-base` under `.localhost` is connected to `127.0.0.1` by the CLI,
+  with the name kept in the `Host` header, instead of being looked up. A
+  spoofed DNS answer could otherwise have sent the key in plain text to another
+  host, because plain http is allowed for these names.
 
 ## 0.3.0 - 2026-11-29
 
