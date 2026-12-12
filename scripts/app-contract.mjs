@@ -19,7 +19,12 @@ export const SOURCES = {
     `${RAW}lib/scanner/crawl-incomplete.ts`,
     `${RAW}lib/scanner/target-failure.ts`,
   ],
-  route: `${RAW}app/api/v3/history/%5Bid%5D/report/route.ts`,
+  // The new path first: the website keeps the v3 routes for a while after it
+  // adds the v4 ones, so a file that has not moved yet is still found.
+  route: [
+    `${RAW}app/api/v4/history/%5Bid%5D/report/route.ts`,
+    `${RAW}app/api/v3/history/%5Bid%5D/report/route.ts`,
+  ],
 };
 
 /** The block between `start` and the next line that is only a closing mark. */
@@ -86,16 +91,36 @@ export function differences(what, app, cli) {
   ];
 }
 
-async function read(url) {
-  const reply = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-  if (!reply.ok) throw new Error(`${url} answered HTTP ${reply.status}`);
+async function read(url, request = fetch) {
+  const reply = await request(url, { signal: AbortSignal.timeout(30_000) });
+  if (!reply.ok) {
+    throw Object.assign(new Error(`${url} answered HTTP ${reply.status}`), {
+      status: reply.status,
+    });
+  }
   return reply.text();
 }
 
+/** The first of `urls` that exists. Only a 404 moves on; any other failure stops. */
+export async function readFirst(urls, request = fetch) {
+  const missing = [];
+  for (const url of urls) {
+    try {
+      return await read(url, request);
+    } catch (err) {
+      if (err.status !== 404) throw err;
+      missing.push(err.message);
+    }
+  }
+  throw new Error(missing.join("; "));
+}
+
 async function main() {
-  const [labels, route, ...constants] = await Promise.all(
-    [SOURCES.labels, SOURCES.route, ...SOURCES.constants].map(read),
-  );
+  const [labels, route, ...constants] = await Promise.all([
+    read(SOURCES.labels),
+    readFirst(SOURCES.route),
+    ...SOURCES.constants.map((url) => read(url)),
+  ]);
   const found = [
     ...differences(
       "area",
