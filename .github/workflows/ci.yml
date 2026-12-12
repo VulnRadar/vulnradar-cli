@@ -16,10 +16,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
-  # A quiet week still proves main: a runner image or a new Node release can
-  # break the package without a commit.
+  # A quiet day still proves main: a runner image, a new Node release or a
+  # new advisory can break the package without a commit. The audit job below
+  # is what makes this daily.
   schedule:
-    - cron: "17 5 * * 1"
+    - cron: "17 5 * * *"
 
 # Only a pull request's superseded run is cancelled. release.yml refuses a
 # commit without a green run here, so on main each commit gets its own group
@@ -67,7 +68,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           node-version: ${{ matrix.version }}
-          # The CLI has no dependencies and no lockfile to key a cache on.
+          # The CLI has no dependencies, so there is nothing to cache.
           package-manager-cache: false
 
       - name: Run the tests
@@ -138,6 +139,32 @@ jobs:
             echo "::error::The CLI did not pass on every platform and Node version: ${NEEDS_RESULT}."
             exit 1
           fi
+
+  # No release ships with a high or critical advisory (release.yml asks the same
+  # question again before it publishes). Run on every event, the daily schedule
+  # included, so a new advisory fails here the day it is published. The
+  # package-lock.json is what it checks, so it must stay committed.
+  audit:
+    name: Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Fail on a high or critical advisory
+        run: npm audit --audit-level=high
 
   # The package has no dependencies, so what this reviews is the actions a
   # pull request adds or changes.

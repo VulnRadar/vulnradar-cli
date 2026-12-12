@@ -22,8 +22,10 @@ a changed copy of it. These settings can:
 
 ## Each release
 
-1. In a pull request, set `version` in `package.json` and turn the changelog's
-   **Unreleased** heading into `## X.Y.Z - YYYY-MM-DD`. Merge it.
+1. In a pull request, set `version` in `package.json` and in
+   `package-lock.json` (`npm version X.Y.Z --no-git-tag-version` does both) and
+   turn the changelog's **Unreleased** heading into `## X.Y.Z - YYYY-MM-DD`.
+   Merge it.
 2. Wait for CI to pass on `main`.
 3. For the first release from this repository, set up the publisher on npmjs.com
    now (below).
@@ -43,7 +45,8 @@ a changed copy of it. These settings can:
    do not see GitHub releases.
 
 5. Watch the **Release** workflow. It refuses a tag that does not match
-   `package.json` and the changelog, is not on `main`, or has no green CI run.
+   `package.json` and the changelog, is not on `main`, has a high or critical
+   advisory open (`npm audit`), or has no green CI run.
 
 A release marked as a pre-release publishes nothing. Editing it into a full
 release does not start the workflow: delete it and publish a new one.
