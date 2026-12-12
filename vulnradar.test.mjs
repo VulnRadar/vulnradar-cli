@@ -19,6 +19,7 @@ import { gzipSync } from "node:zlib";
 import path from "node:path";
 import { QUIET } from "./notice.mjs";
 import { writeFileNoFollow } from "./write.mjs";
+import { apiFetch, isLocalhostName } from "./loopback.mjs";
 import {
   parseArgs,
   evaluateGate,
@@ -506,7 +507,11 @@ test("cli: an unknown flag with no command reports the flag, not bare usage", as
  * cannot express: every transient-failure case needs the second poll to
  * answer differently from the first.
  */
-function runCliWithHandler(args, handler, { env = {}, preload = null } = {}) {
+function runCliWithHandler(
+  args,
+  handler,
+  { env = {}, preload = null, host = "127.0.0.1" } = {},
+) {
   // A preload is module source run before the CLI, for a test that has to
   // control something the CLI reads from the runtime (a timer, the clock).
   const dir = preload
@@ -527,7 +532,7 @@ function runCliWithHandler(args, handler, { env = {}, preload = null } = {}) {
       delete childEnv.VULNRADAR_API_BASE;
       execFile(
         process.execPath,
-        [...nodeArgs, CLI, ...args, "--api-base", `http://127.0.0.1:${port}`],
+        [...nodeArgs, CLI, ...args, "--api-base", `http://${host}:${port}`],
         { env: { ...childEnv, ...env } },
         (err, stdout, stderr) => {
           server.close();
@@ -3819,6 +3824,8 @@ test("missingV4Hint: only a 404 from a v4 base", () => {
   );
   assert.equal(missingV4Hint(404, "https://old.example/api/v3"), "");
   assert.equal(missingV4Hint(500, "https://old.example/api/v4"), "");
+  // A redirect that was not followed, as for a .localhost base.
+  assert.match(missingV4Hint(307, "http://api.localhost/api/v4"), /\/api\/v3/);
 });
 
 test("classifyRateLimit: an unknown code is a short limit", () => {
@@ -4163,4 +4170,159 @@ test("cli: the cut of a long error body does not end inside a password", async (
   assert.equal(run.code, EXIT.ERROR);
   assert.match(run.stderr, /HTTP 500/);
   assert.doesNotMatch(run.stderr, /secretx/);
+});
+
+// ── *.localhost is this machine, and DNS is never asked ─────────────────────
+// A name under .localhost is loopback by definition (RFC 6761), as curl and
+// browsers treat it. Node hands the name to the system resolver, where a
+// spoofed answer could send the key and the scan to another host.
+
+/** A server on 127.0.0.1 that records what it was asked and answers `reply`. */
+async function withLoopbackServer(reply, run) {
+  const seen = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      seen.push({ method: req.method, url: req.url, headers: req.headers, body });
+      reply(req, res);
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    return await run(server.address().port, seen);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+test("isLocalhostName: a name under .localhost, not a lookalike", () => {
+  for (const yes of ["api.localhost", "A.B.LOCALHOST"]) {
+    assert.equal(isLocalhostName(yes), true, yes);
+  }
+  for (const no of ["localhost", "evil-localhost", "api.localhost.example", "127.0.0.1", "example.com"]) {
+    assert.equal(isLocalhostName(no), false, no);
+  }
+});
+
+test("apiFetch: a .localhost name is reached at loopback with its own Host header", async () => {
+  await withLoopbackServer(
+    (_req, res) => {
+      res.writeHead(201, { "Content-Type": "application/json", "X-Reply": "1" });
+      res.end('{"ok":true}');
+    },
+    async (port, seen) => {
+      const res = await apiFetch(`http://api.localhost:${port}/a/b?c=1`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Mine": "yes" },
+        body: '{"n":1}',
+      });
+      assert.equal(res.status, 201);
+      assert.equal(res.ok, true);
+      assert.equal(res.headers.get("x-reply"), "1");
+      assert.deepEqual(await res.json(), { ok: true });
+      assert.equal(seen[0].headers.host, `api.localhost:${port}`);
+      assert.equal(seen[0].headers["x-mine"], "yes");
+      assert.equal(seen[0].method, "POST");
+      assert.equal(seen[0].url, "/a/b?c=1");
+      assert.equal(seen[0].body, '{"n":1}');
+    },
+  );
+});
+
+test("apiFetch: other hosts go through fetch, and a reply with no body has none", async () => {
+  await withLoopbackServer(
+    (_req, res) => res.writeHead(204).end(),
+    async (port) => {
+      for (const host of ["127.0.0.1", "api.localhost"]) {
+        const res = await apiFetch(`http://${host}:${port}/`);
+        assert.equal(res.status, 204);
+        assert.equal(await res.text(), "");
+      }
+    },
+  );
+});
+
+test("apiFetch: failures look like fetch's, so the CLI describes them the same", async () => {
+  const closed = await withLoopbackServer(() => {}, async (port) => port);
+  await assert.rejects(
+    apiFetch(`http://api.localhost:${closed}/`),
+    (err) => err instanceof TypeError && err.cause?.code === "ECONNREFUSED",
+  );
+  await withLoopbackServer(
+    () => {},
+    async (port) => {
+      await assert.rejects(
+        apiFetch(`http://api.localhost:${port}/`, { signal: AbortSignal.timeout(150) }),
+        (err) => err.name === "TimeoutError",
+      );
+    },
+  );
+});
+
+test("apiFetch: a timeout while the body is being read is still a TimeoutError", async () => {
+  await withLoopbackServer(
+    (_req, res) => {
+      res.writeHead(200);
+      res.write("partial");
+    },
+    async (port) => {
+      // Aborted by hand once the reply has started, not by a clock that a busy
+      // machine can run out before the headers arrive.
+      const controller = new AbortController();
+      const res = await apiFetch(`http://api.localhost:${port}/`, {
+        signal: controller.signal,
+      });
+      controller.abort(new DOMException("timed out", "TimeoutError"));
+      await assert.rejects(res.text(), (err) => err.name === "TimeoutError");
+    },
+  );
+});
+
+test("apiFetch: leaving the body early closes the connection", async () => {
+  let closed;
+  const done = new Promise((r) => (closed = r));
+  await withLoopbackServer(
+    (_req, res) => {
+      res.on("close", closed);
+      res.writeHead(200);
+      res.write(Buffer.alloc(65536, 97));
+    },
+    async (port) => {
+      const res = await apiFetch(`http://api.localhost:${port}/`);
+      for await (const _chunk of res.body) break;
+      await done;
+    },
+  );
+});
+
+// What a spoofed resolver would do: every name is a public address.
+const SPOOFED_DNS = `
+import dns from "node:dns";
+const answer = (options) =>
+  options?.all ? [{ address: "203.0.113.9", family: 4 }] : "203.0.113.9";
+dns.lookup = (name, options, callback) => {
+  if (typeof options === "function") callback = options;
+  const all = typeof options === "object" && options?.all;
+  all ? callback(null, answer({ all })) : callback(null, answer(), 4);
+};
+dns.promises.lookup = async (name, options) =>
+  options?.all ? answer(options) : { address: answer(), family: 4 };
+`;
+
+test("cli: an --api-base under .localhost connects to loopback whatever DNS says", async () => {
+  const hosts = [];
+  const answer = boundedServer(() => {});
+  const run = await runCliWithHandler(
+    SCAN_ARGS,
+    (req, res) => {
+      hosts.push(req.headers.host);
+      answer(req, res);
+    },
+    { host: "api.localhost", preload: SPOOFED_DNS },
+  );
+  assert.equal(run.code, EXIT.OK, run.stderr);
+  assert.ok(hosts.length >= 2, "the CLI reached the server");
+  for (const host of hosts) assert.match(host, /^api\.localhost:\d+$/);
 });

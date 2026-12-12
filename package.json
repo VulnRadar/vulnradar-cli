@@ -20,6 +20,7 @@
     "lib.mjs",
     "notice.mjs",
     "write.mjs",
+    "loopback.mjs",
     "README.md",
     "LICENSE"
   ],
