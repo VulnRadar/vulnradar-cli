@@ -9,9 +9,13 @@ stable; Node 18 reached end of life in April 2025 and is not tested anywhere).
 Copyright (C) 2026 the VulnRadar authors. Licensed under the GNU General Public
 License v3.0 only. The VulnRadar name and logo are not covered by this licence.
 
-**Scan only sites you own or are authorized to test.** Scans on
-[vulnradar.dev](https://vulnradar.dev) are covered by its
-[Terms](https://vulnradar.dev/legal/terms),
+**Scan only sites you own or are authorized to test.** You are responsible for
+what you scan: see
+[scanning responsibility](https://vulnradar.dev/legal/acceptable-use#scanning-responsibility).
+Scans on [vulnradar.dev](https://vulnradar.dev) are covered by its
+[Terms](https://vulnradar.dev/legal/terms) (in particular
+[authorized use only](https://vulnradar.dev/legal/terms#authorized-use-only) and
+[indemnification](https://vulnradar.dev/legal/terms#indemnification)),
 [Privacy Policy](https://vulnradar.dev/legal/privacy) and
 [Acceptable Use Policy](https://vulnradar.dev/legal/acceptable-use). A
 self-hosted server has its operator's own rules.
