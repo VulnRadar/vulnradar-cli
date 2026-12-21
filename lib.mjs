@@ -40,7 +40,7 @@ export const EXIT = {
 /**
  * What `--report <format>` accepts.
  *
- * The same list the server has in app/api/v3/history/[id]/report/route.ts
+ * The same list the server has in app/api/v4/history/[id]/report/route.ts
  * (VulnRadar/vulnradar.dev), which serves SARIF, Markdown, CSV, the compliance
  * crosswalk, PDF and JSON. `binary` marks the format that is not text and so
  * cannot go to stdout.
@@ -360,7 +360,7 @@ export function parseArgs(argv) {
   // The user is told it failed when it did not.
   //
   // --poll-interval 0 is legitimate. GET /scan/status deliberately does not
-  // charge quota (see the comment in app/api/v3/scan/status/[id]/route.ts in
+  // charge quota (see the comment in app/api/v4/scan/status/[id]/route.ts in
   // VulnRadar/vulnradar.dev, which explains that charging per poll could
   // exhaust a key's daily limit before one deep scan finished), so a fast poll
   // costs nothing but requests, and the test suite uses 0 to keep runs quick.
@@ -753,7 +753,7 @@ export async function cancelScan(
  * Whether a completed scan's `result` carries a `summary` object.
  *
  * A gate that read a missing summary as zeros would pass a response it did not
- * understand. The v3 API always sends the field, so this only fires when the
+ * understand. The API always sends the field, so this only fires when the
  * CLI is pointed at something shaped differently, which is exactly when a
  * security gate should refuse rather than guess.
  */
