@@ -17,6 +17,7 @@ keeps serving v3 for six months after 4.0, with deprecation headers.
 - The help text and the README say that you are responsible for what you scan,
   and link the scanning responsibility section of the acceptable use policy.
   The README also links the terms on authorized use and indemnification.
+- The README says that WSLATL LLC operates VulnRadar, not only that it hosts it.
 
 ### Added
 

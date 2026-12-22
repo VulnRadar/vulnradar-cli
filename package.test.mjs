@@ -131,7 +131,12 @@ test("package: keeps the project credits", () => {
   assert.equal(pkg.author, "RejectModders");
   const readme = read("README.md");
   assert.match(readme, /made by RejectModders/i);
-  assert.match(readme, /hosted by WSLATL/i);
+  assert.ok(
+    readme.includes(
+      "VulnRadar, operated by WSLATL LLC (a Missouri limited liability company, doing business as VulnRadar).",
+    ),
+    "who operates VulnRadar",
+  );
 });
 
 test("ci.yml: a user's install has no advisory and no deprecation", () => {

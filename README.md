@@ -381,4 +381,6 @@ Free software under the GNU General Public License, version 3 only
 ([GPL-3.0-only](https://github.com/VulnRadar/vulnradar-cli/blob/main/LICENSE)).
 It comes with no warranty.
 
-Made by RejectModders, hosted by WSLATL.
+VulnRadar, operated by WSLATL LLC (a Missouri limited liability company, doing business as VulnRadar).
+
+Made by RejectModders.
