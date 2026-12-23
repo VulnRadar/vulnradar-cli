@@ -3,12 +3,13 @@
 Changes to the `vulnradar` package. History before the move to this repository
 is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
 
-## 0.4.0 - unreleased
+## Unreleased
 
-This release speaks API v4 and needs a VulnRadar server on 4.0 or later. A
+Version 0.4.0 speaks API v4 and needs a VulnRadar server on 4.0 or later. A
 self-hosted server still on 3.9 can keep using 0.3.0, or pass `--api-base`
 ending in `/api/v3` to this release, which still reads v3 replies. vulnradar.dev
-keeps serving v3 for six months after 4.0, with deprecation headers.
+keeps serving v3 for six months after 4.0, with deprecation headers and, near
+the end, short planned pauses.
 
 ### Changed
 
