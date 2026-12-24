@@ -141,11 +141,13 @@ It never runs with `--json`, when stderr is not a terminal, or under CI (`CI`,
 
 ### Rate limits
 
-The CLI speaks API v4, which vulnradar.dev serves from 4.0. For an older
-self-hosted deployment pass `--api-base` ending in `/api/v3`; this release still
-reads v3 replies. If a reply says its API version is deprecated, one notice goes
-to stderr with the date it stops working, when the reply gives one. A refused
-request's id is printed as `(request <id>)`; quote it when asking for support.
+The CLI speaks API v4 and needs a VulnRadar server on 4.0 or later. For a
+self-hosted deployment still on 3.9, stay on CLI 0.3.0 or pass `--api-base`
+ending in `/api/v3`; this release still reads v3 replies. vulnradar.dev serves
+v3 for six months after 4.0, with short planned pauses near the end. If a reply
+says its API version is deprecated, one notice goes to stderr with the date it
+stops working, when the reply gives one. A refused request's id is printed as
+`(request <id>)`; quote it when asking for support.
 
 A 429 when starting a scan is one of three things:
 
@@ -256,7 +258,7 @@ threshold (`1`) wins over `3`. `--allow-incomplete` accepts the partial scan
 and keeps the printed notice. `--fail-on-incomplete` also exits `3` when any
 other area was skipped (DNS, TLS, a crawl that ran out of time).
 
-The server has to report this. vulnradar.dev 3.9 does not report a bot challenge
+The server has to report this. A server on 3.9 does not report a bot challenge
 or an unreachable page, so against it neither one makes the CLI exit `3`.
 
 ### Exit codes
@@ -341,7 +343,7 @@ their folders if needed.
 There is also a prebuilt action,
 `VulnRadar/vulnradar.dev/.github/actions/scan-gate`, if you would rather pin an
 action than a package version. See
-[CI/CD gating](https://vulnradar.dev/docs/api#ci-cd).
+[CI/CD gating](https://vulnradar.dev/docs/ci).
 
 ## Example: GitLab CI
 
@@ -380,4 +382,6 @@ Free software under the GNU General Public License, version 3 only
 ([GPL-3.0-only](https://github.com/VulnRadar/vulnradar-cli/blob/main/LICENSE)).
 It comes with no warranty.
 
-Made by RejectModders, hosted by WSLATL.
+VulnRadar, operated by WSLATL LLC (a Missouri limited liability company, doing business as VulnRadar).
+
+Made by RejectModders.

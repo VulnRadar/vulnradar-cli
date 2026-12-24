@@ -3,17 +3,22 @@
 Changes to the `vulnradar` package. History before the move to this repository
 is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
 
-## Unreleased
+## 0.4.0 - 2026-12-24
+
+This release speaks API v4 and needs a VulnRadar server on 4.0 or later. A
+self-hosted server still on 3.9 can keep using 0.3.0, or pass `--api-base`
+ending in `/api/v3` to this release, which still reads v3 replies. vulnradar.dev
+keeps serving v3 for six months after 4.0, with deprecation headers and, near
+the end, short planned pauses.
 
 ### Changed
 
-- The default API base is `https://vulnradar.dev/api/v4`, which vulnradar.dev
-  serves from 4.0. For an older self-hosted deployment pass `--api-base` ending
-  in `/api/v3`; v3 replies are still read in this release.
+- The default API base is `https://vulnradar.dev/api/v4`.
 - The license is stated precisely, as GPL-3.0-only, with a copyright notice.
 - The help text and the README say that you are responsible for what you scan,
   and link the scanning responsibility section of the acceptable use policy.
   The README also links the terms on authorized use and indemnification.
+- The README says that WSLATL LLC operates VulnRadar, not only that it hosts it.
 
 ### Added
 
