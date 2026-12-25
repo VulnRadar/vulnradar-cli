@@ -144,7 +144,7 @@ It never runs with `--json`, when stderr is not a terminal, or under CI (`CI`,
 The CLI speaks API v4 and needs a VulnRadar server on 4.0 or later. For a
 self-hosted deployment still on 3.9, stay on CLI 0.3.0 or pass `--api-base`
 ending in `/api/v3`; this release still reads v3 replies. vulnradar.dev serves
-v3 for six months after 4.0, with short planned pauses near the end. If a reply
+v3 for six months after 4.0, and v3 may pause briefly near the end. If a reply
 says its API version is deprecated, one notice goes to stderr with the date it
 stops working, when the reply gives one. A refused request's id is printed as
 `(request <id>)`; quote it when asking for support.
