@@ -3,6 +3,15 @@
 Changes to the `vulnradar` package. History before the move to this repository
 is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
 
+## Unreleased
+
+### Added
+
+- Plain names for the two coverage areas VulnRadar 4.1 adds, `crawl-page-limit`
+  and `crawl-named-pages`. The first means the site has more pages than one scan
+  may read. `--crawl` with `--fail-on-incomplete` exits `3` on it, so a large
+  site that passed on 4.0 can stop passing on a 4.1 server.
+
 ## 0.4.0 - 2026-12-24
 
 This release speaks API v4 and needs a VulnRadar server on 4.0 or later. A

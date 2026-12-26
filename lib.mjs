@@ -74,8 +74,12 @@ export const INCOMPLETE_LABELS = {
   "active-probes": "Active probes",
   "crawl-time-limit": "Some crawled pages (the crawl ran out of time)",
   "crawl-quota-limit": "Some crawled pages (your daily scan limit ran out)",
+  "crawl-page-limit":
+    "Some of the site's pages (it has more than one scan may read)",
   "crawl-pages-challenged":
     "Some crawled pages (the site showed the scanner a bot challenge on them)",
+  "crawl-named-pages":
+    "Some pages you named (they could not be part of this scan)",
   "authenticated-session": "The signed-in view of this page",
   "page-checks": "Some page checks",
   "bot-challenge":
