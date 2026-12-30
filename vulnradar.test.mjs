@@ -3774,6 +3774,21 @@ test("cli: a request id that is not one is not printed", async () => {
   assert.equal(requestIdOf(new Headers({ "x-request-id": "a-1" })), "a-1");
 });
 
+test("cli: a key that may not read scans is told why while polling", async () => {
+  const run = await runCli([...SCAN_ARGS, "--json"], {
+    routes: v4Routes(v4Done, {
+      "/scan/status/": v4Error(403, "SCOPE_MISSING"),
+    }),
+  });
+  assert.equal(run.code, EXIT.ERROR);
+  assert.equal(run.requests.length, 2);
+  assert.match(run.stderr, /Not authorized to read scan \S+ \(HTTP 403\): /);
+  assert.match(run.stderr, /SCOPE_MISSING/);
+  const failure = JSON.parse(run.stdout);
+  assert.equal(failure.statusCode, "SCOPE_MISSING");
+  assert.equal(failure.requestId, REQUEST_ID);
+});
+
 test("cli: v4 SCAN_NOT_FOUND while polling stops at once", async () => {
   const run = await runCli(SCAN_ARGS, {
     routes: v4Routes(v4Done, {

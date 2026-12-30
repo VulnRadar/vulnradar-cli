@@ -596,10 +596,17 @@ async function main() {
         // 401 and 403 will not fix themselves: the key is wrong or the scan
         // is not this caller's. Anything else is worth another try.
         if (statusRes.status === 401 || statusRes.status === 403) {
-          const requestId = requestIdOf(statusRes.headers, jsonOrNull(text));
+          const json = jsonOrNull(text);
+          const code = errorCode(json);
+          const requestId = requestIdOf(statusRes.headers, json);
+          const reason = snippetOf(text);
           fail(
-            `Not authorized to read scan ${scanId} (HTTP ${statusRes.status}).${ofRequest(requestId)}`,
-            { status: statusRes.status, ...(requestId ? { requestId } : {}) },
+            `Not authorized to read scan ${scanId} (HTTP ${statusRes.status})${reason ? `: ${reason}` : "."}${ofRequest(requestId)}`,
+            {
+              status: statusRes.status,
+              ...(code ? { statusCode: code } : {}),
+              ...(requestId ? { requestId } : {}),
+            },
           );
         }
         // The API's own "Scan not found" means the scan is gone (deleted
