@@ -3,6 +3,14 @@
 Changes to the `vulnradar` package. History before the move to this repository
 is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
 
+## Unreleased
+
+### Fixed
+
+- When the API refuses to show a scan the CLI has started, the message gives the
+  API's reason, such as a key without permission to read scans, and the `--json`
+  document has its `statusCode`. Before, neither gave the reason.
+
 ## 0.4.1 - 2026-12-26
 
 ### Added
