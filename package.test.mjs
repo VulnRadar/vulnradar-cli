@@ -190,11 +190,26 @@ test("ci.yml: tests the engines floor on Linux, Windows and macOS", () => {
   const floor = /^>=(\d+\.\d+\.\d+)$/.exec(pkg.engines.node)?.[1];
   assert.ok(floor, "engines.node is >=<exact patch>");
   const matrix = job(workflow("ci.yml"), "cli-matrix");
-  assert.ok(matrix.includes("os: [ubuntu-latest, windows-latest, macos-latest]"));
+  assert.ok(matrix.includes("os: [ubuntu-latest, windows-latest]"));
   assert.ok(matrix.includes(`- node: floor\n            version: "${floor}"`));
   // Without this every leg would run the Node in .nvmrc.
   assert.ok(matrix.includes("node-version: ${{ matrix.version }}"));
   assert.ok(matrix.includes("run: npm test"));
+  // macOS runs the matrix's own steps after setting up each Node in turn.
+  const macos = job(workflow("ci.yml"), "cli-macos");
+  assert.match(macos, /^ {4}runs-on: macos-latest$/m);
+  const legs = macos.split("- name: Setup Node.js").slice(1);
+  assert.equal(legs.length, 3);
+  for (const [i, version] of [
+    "node-version-file: .nvmrc",
+    `node-version: "${floor}"`,
+    'node-version: "lts/*"',
+  ].entries()) {
+    assert.ok(legs[i].includes(version), version);
+    assert.match(legs[i], /^ {6}- \*run-tests\n {6}- \*install-and-run$/m);
+  }
+  assert.match(matrix, /- &run-tests\n {8}name: .+\n {8}run: npm test$/m);
+  assert.match(matrix, /- &install-and-run$/m);
 });
 
 test("package-lock.json: exists and describes exactly this package", () => {
@@ -236,9 +251,9 @@ test("ci.yml: the CLI check fails when any leg does", () => {
   // A skipped required check counts as passing, so the job must always run.
   const cli = job(workflow("ci.yml"), "cli");
   assert.match(cli, /^ {4}name: CLI$/m);
-  assert.match(cli, /^ {4}needs: \[cli-matrix\]$/m);
+  assert.match(cli, /^ {4}needs: \[cli-matrix, cli-macos\]$/m);
   assert.match(cli, /^ {4}if: always\(\)$/m);
-  assert.ok(cli.includes("needs.cli-matrix.result"));
+  assert.ok(cli.includes("join(needs.*.result, ' ')"));
 });
 
 test(".nvmrc: an exact Node that trusted publishing accepts", () => {

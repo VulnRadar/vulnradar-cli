@@ -36,7 +36,7 @@ jobs:
   # The `pinned` leg reads .nvmrc (an empty `version` falls back to it), the
   # `floor` leg is the lowest Node package.json promises, and `lts` is
   # whatever the newest long-term-support line is today. package.test.mjs
-  # holds `floor` equal to the package's engines.
+  # holds `floor` equal to the package's engines. macOS runs in cli-macos.
   cli-matrix:
     name: CLI on ${{ matrix.os }}, Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         node: [pinned, floor, lts]
         include:
           - node: pinned
@@ -58,7 +58,8 @@ jobs:
             version: "lts/*"
 
     steps:
-      - name: Checkout repository
+      - &checkout
+        name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -71,10 +72,12 @@ jobs:
           # The CLI has no dependencies, so there is nothing to cache.
           package-manager-cache: false
 
-      - name: Run the tests
+      - &run-tests
+        name: Run the tests
         run: npm test
 
-      - name: Install the packed CLI and run it
+      - &install-and-run
+        name: Install the packed CLI and run it
         shell: bash
         run: |
           set -euo pipefail
@@ -120,11 +123,47 @@ jobs:
           npx --no-install vulnradar --help > /dev/null
           echo "The installed CLI ${got} starts and prints its help."
 
+  # The same steps for macOS, one Node after another on one machine. GitHub is
+  # often short of macOS machines, and three jobs needed three of them.
+  cli-macos:
+    name: CLI on macos-latest, every Node
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - *checkout
+
+      - name: Setup Node.js, pinned
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - *run-tests
+      - *install-and-run
+
+      - name: Setup Node.js, floor
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.12.0"
+          package-manager-cache: false
+      - *run-tests
+      - *install-and-run
+
+      - name: Setup Node.js, lts
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "lts/*"
+          package-manager-cache: false
+      - *run-tests
+      - *install-and-run
+
   # The one check name a ruleset can require. Matrix leg names change whenever
   # the matrix does; this one does not.
   cli:
     name: CLI
-    needs: [cli-matrix]
+    needs: [cli-matrix, cli-macos]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -133,10 +172,10 @@ jobs:
     steps:
       - name: Every leg passed
         env:
-          NEEDS_RESULT: ${{ needs.cli-matrix.result }}
+          NEEDS_RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          if [ "$NEEDS_RESULT" != "success" ]; then
-            echo "::error::The CLI did not pass on every platform and Node version: ${NEEDS_RESULT}."
+          if [ "$NEEDS_RESULTS" != "success success" ]; then
+            echo "::error::The CLI did not pass on every platform and Node version: ${NEEDS_RESULTS}."
             exit 1
           fi
 
