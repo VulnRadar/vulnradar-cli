@@ -155,6 +155,9 @@ const FINAL_POLL_TIMEOUT_MS = 10_000;
  */
 const MAX_CONSECUTIVE_POLL_FAILURES = 5;
 
+/** How many times a report download that failed on the way is asked for again. */
+const MAX_REPORT_RETRIES = 2;
+
 /** The overall budget was already spent when a request was about to go out. */
 class DeadlineError extends Error {
   // Printed after "Could not reach <endpoint>: ". With no message
@@ -767,31 +770,47 @@ async function main() {
     };
     const target = reportRequestUrl(opts.apiBase, scanId, opts);
     let bytes = null;
-    try {
-      const res = await apiFetch(target, {
-        headers,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      noteDeprecation(res);
-      if (!res.ok) {
-        const { snippet, requestId } = await readErrorBody(res);
-        reportError(
-          `Could not download the ${opts.report} report (HTTP ${res.status}): ${snippet}${ofRequest(requestId)}`,
-        );
-      } else {
-        const download = await readBody(res, BIG_BODY_BYTES);
-        if (download.tooBig) {
+    // One 502 from a proxy must not fail a build whose scan passed.
+    let retries = 0;
+    const retry = async (why) => {
+      if (retries >= MAX_REPORT_RETRIES) return false;
+      retries += 1;
+      say(
+        `Report download failed (${why}); retrying (${retries}/${MAX_REPORT_RETRIES}).`,
+      );
+      await sleep(Math.min(opts.pollInterval * 1000, REQUEST_TIMEOUT_MS));
+      return true;
+    };
+    for (;;) {
+      try {
+        const res = await apiFetch(target, {
+          headers,
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        });
+        noteDeprecation(res);
+        if (!res.ok) {
+          const { snippet, requestId } = await readErrorBody(res);
+          if (res.status >= 500 && (await retry(`HTTP ${res.status}`))) continue;
           reportError(
-            `The ${opts.report} report is larger than 64 MB, which the CLI does not download.`,
+            `Could not download the ${opts.report} report (HTTP ${res.status}): ${snippet}${ofRequest(requestId)}`,
           );
         } else {
-          bytes = download.bytes;
+          const download = await readBody(res, BIG_BODY_BYTES);
+          if (download.tooBig) {
+            reportError(
+              `The ${opts.report} report is larger than 64 MB, which the CLI does not download.`,
+            );
+          } else {
+            bytes = download.bytes;
+          }
         }
+      } catch (err) {
+        // A timeout already cost half a minute, so it is not repeated.
+        const why = describeFetchError(err);
+        if (err?.name !== "TimeoutError" && (await retry(why))) continue;
+        reportError(`Could not download the ${opts.report} report: ${why}`);
       }
-    } catch (err) {
-      reportError(
-        `Could not download the ${opts.report} report: ${describeFetchError(err)}`,
-      );
+      break;
     }
     if (bytes) {
       if (opts.out) {

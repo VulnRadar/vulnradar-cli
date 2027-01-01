@@ -526,6 +526,10 @@ export function parseArgs(argv) {
   // arrive in either order, so `--timeout 60 --crawl` must still mean 60.
   if (out.crawl && !timeoutExplicit) out.timeout = DEFAULTS.crawlTimeout;
 
+  // Paths are joined on with a slash, and a server may answer "//scan" with a
+  // 404 or a redirect.
+  out.apiBase = out.apiBase.trim().replace(/\/+$/, "");
+
   if (out.allowIncomplete && out.failOnIncomplete) {
     out.error ??=
       "--allow-incomplete and --fail-on-incomplete cannot be used together.";

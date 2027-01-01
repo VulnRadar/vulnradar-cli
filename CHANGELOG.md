@@ -10,6 +10,12 @@ is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
 - When the API refuses to show a scan the CLI has started, the message gives the
   API's reason, such as a key without permission to read scans, and the `--json`
   document has its `statusCode`. Before, neither gave the reason.
+- A report download that fails with a server error or a dropped connection is
+  tried twice more. Before, one `502` from a proxy made a run whose scan passed
+  exit `2`.
+- An API base that ends in a slash works, in `--api-base` and in
+  `VULNRADAR_API_BASE`. Before, the scan could fail to start with a message about
+  the API version.
 
 ## 0.4.1 - 2026-12-26
 
