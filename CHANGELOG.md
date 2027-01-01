@@ -3,7 +3,7 @@
 Changes to the `vulnradar` package. History before the move to this repository
 is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
 
-## Unreleased
+## 0.4.2 - 2027-01-01
 
 ### Fixed
 
