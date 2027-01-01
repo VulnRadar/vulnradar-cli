@@ -17,6 +17,12 @@ is in [VulnRadar/vulnradar.dev](https://github.com/VulnRadar/vulnradar.dev).
   `VULNRADAR_API_BASE`. Before, the scan could fail to start with a message about
   the API version.
 
+### Security
+
+- An API base that is not a whole `http` or `https` URL is refused before
+  anything is sent. Before, `http://` alone passed the check for plain http, and
+  the API key could go unencrypted to a host named `scan`.
+
 ## 0.4.1 - 2026-12-26
 
 ### Added

@@ -1542,6 +1542,26 @@ test("cli: a report download is given up after two retries, and a refusal at onc
   }
 });
 
+test("parseArgs: an API base that is not a whole http or https URL is refused", () => {
+  // "http://" joined to "/scan" is http://scan/: the key went to a host of
+  // that name, unencrypted, past the check for plain http.
+  for (const base of [
+    "http://",
+    "http:",
+    "https://",
+    "/",
+    "scan.example/api/v4",
+    "localhost:3000/api/v4",
+    "ftp://scan.example",
+  ]) {
+    for (const more of [[], ["--allow-insecure"]]) {
+      const { error } = parseArgs(["scan", "u", "--api-base", base, ...more]);
+      assert.match(error ?? "", /--api-base must be a whole URL/, base);
+    }
+    assert.equal(parseArgs(["--help", "--api-base", base]).error, undefined);
+  }
+});
+
 test("parseArgs: an API base loses the slash and spaces at its end", () => {
   const base = "https://scan.example/api/v4";
   for (const typed of [base, `${base}/`, `${base}//`, ` ${base}/ `]) {
