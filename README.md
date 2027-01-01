@@ -277,7 +277,8 @@ there are. One that retries on "VulnRadar was briefly unreachable" should retry
 on `2` only: `1` is a finding and `3` is a site that blocks the scanner, and
 neither gets better by running again.
 
-A report that cannot be fetched or written fails the run with `2`, but never
+A report download that fails on the way or with a server error is tried twice
+more. A report that cannot be fetched or written fails the run with `2`, but never
 hides a failed gate: that still exits `1`. An incomplete scan (`3`) outranks a
 failed report.
 

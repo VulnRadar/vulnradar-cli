@@ -1492,6 +1492,87 @@ test("cli: a report the API refuses does not turn a failed gate into exit 2", as
   }
 });
 
+test("cli: a report download the server fails once is tried again", async () => {
+  for (const failure of [502, "cut off"]) {
+    let reports = 0;
+    const { code, stdout, stderr } = await runCliWithHandler(
+      [...SCAN_ARGS, "--report", "md"],
+      (req, res) => {
+        if (!req.url.startsWith("/history/")) {
+          res.writeHead(200, JSON_HEADERS);
+          res.end(
+            JSON.stringify(
+              req.url.startsWith("/scan/status/")
+                ? completedWith({})
+                : { scanId: "s1" },
+            ),
+          );
+          return;
+        }
+        reports += 1;
+        if (reports > 1) res.end("# report");
+        else if (failure === 502) res.writeHead(502).end("bad gateway");
+        else res.destroy();
+      },
+    );
+    assert.equal(code, EXIT.OK, `${failure}: ${stderr}`);
+    assert.equal(stdout, "# report\n");
+    assert.equal(reports, 2);
+    assert.match(stderr, /Report download failed \(.+\); retrying \(1\/2\)\./);
+  }
+});
+
+test("cli: a report download is given up after two retries, and a refusal at once", async () => {
+  for (const [status, requests] of [
+    [503, 3],
+    [403, 1],
+  ]) {
+    const run = await runCli([...SCAN_ARGS, "--report", "md"], {
+      routes: routesFor(completedWith({}), {
+        "/history/": { status, body: { error: "nope" } },
+      }),
+    });
+    assert.equal(run.code, EXIT.ERROR);
+    assert.match(
+      run.stderr,
+      new RegExp(`Could not download the md report \\(HTTP ${status}\\)`),
+    );
+    const asked = run.requests.filter((r) => r.url.startsWith("/history/"));
+    assert.equal(asked.length, requests, `HTTP ${status}`);
+  }
+});
+
+test("parseArgs: an API base that is not a whole http or https URL is refused", () => {
+  // "http://" joined to "/scan" is http://scan/: the key went to a host of
+  // that name, unencrypted, past the check for plain http.
+  for (const base of [
+    "http://",
+    "http:",
+    "https://",
+    "/",
+    "scan.example/api/v4",
+    "localhost:3000/api/v4",
+    "ftp://scan.example",
+  ]) {
+    for (const more of [[], ["--allow-insecure"]]) {
+      const { error } = parseArgs(["scan", "u", "--api-base", base, ...more]);
+      assert.match(error ?? "", /--api-base must be a whole URL/, base);
+    }
+    assert.equal(parseArgs(["--help", "--api-base", base]).error, undefined);
+  }
+});
+
+test("parseArgs: an API base loses the slash and spaces at its end", () => {
+  const base = "https://scan.example/api/v4";
+  for (const typed of [base, `${base}/`, `${base}//`, ` ${base}/ `]) {
+    assert.equal(
+      parseArgs(["scan", "u", "--api-base", typed]).apiBase,
+      base,
+      JSON.stringify(typed),
+    );
+  }
+});
+
 test("cli: a report body that is cut off is recorded, and the gate still decides", async () => {
   const truncated = (req, res) => {
     if (req.url.startsWith("/history/")) {

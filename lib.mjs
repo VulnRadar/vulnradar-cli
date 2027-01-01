@@ -261,8 +261,9 @@ function isLoopbackHost(hostname) {
  *
  * The key is a long-lived credential, so a base typed or exported with
  * `http://` (an easy slip for a self-hosted instance behind a proxy) must not
- * quietly carry it across a network. A base that is not a URL at all is left
- * for fetch to reject: it cannot send anything.
+ * quietly carry it across a network. A base that is not a URL at all is for
+ * parseArgs to refuse: "http://" joined to "/scan" is a request to a host
+ * named scan.
  */
 export function insecureApiBase(apiBase) {
   let url;
@@ -526,6 +527,10 @@ export function parseArgs(argv) {
   // arrive in either order, so `--timeout 60 --crawl` must still mean 60.
   if (out.crawl && !timeoutExplicit) out.timeout = DEFAULTS.crawlTimeout;
 
+  // Paths are joined on with a slash, and a server may answer "//scan" with a
+  // 404 or a redirect.
+  out.apiBase = out.apiBase.trim().replace(/\/+$/, "");
+
   if (out.allowIncomplete && out.failOnIncomplete) {
     out.error ??=
       "--allow-incomplete and --fail-on-incomplete cannot be used together.";
@@ -533,6 +538,14 @@ export function parseArgs(argv) {
 
   // Asking for help or the version sends nothing, so an API base in the
   // environment must not turn `vulnradar --help` into an error.
+  if (
+    !out.help &&
+    !out.version &&
+    !(/^https?:/i.test(out.apiBase) && URL.canParse(out.apiBase))
+  ) {
+    out.error ??=
+      "--api-base must be a whole URL, such as https://scan.example.com/api/v4.";
+  }
   if (!out.help && !out.version && !out.allowInsecure) {
     const host = insecureApiBase(out.apiBase);
     if (host) {
